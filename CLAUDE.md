@@ -21,6 +21,23 @@ Nasceu do terminal embutido do GRepos (`D:\Projetos\Private\GRepos`): `ConPty`,
 `vendor/AvaloniaTerminal` são cópias de lá. Correção feita em um desses arquivos
 provavelmente vale para o outro projeto também.
 
+## Repositório
+
+github.com/GFiamoncini/GTerm, no ramo `main` (o padrão e o único), que é também o único
+remoto (`origin`). Até 29/11/2026 o projeto estava em github.com/GFBmsoft/GTerm: o
+histórico veio inteiro de lá, mas as tags `1.0.0.1` a `1.0.0.36` e as releases delas
+ficaram só na GFBmsoft. Aqui a primeira é a `1.0.0.37`, e cada tag nova tem de ser maior
+que a última daqui.
+
+O `Atualizador.Slug` aponta para cá. Quem tem a 1.0.0.36 ou anterior instalada ainda
+procura na GFBmsoft e precisa baixar a 1.0.0.37 uma vez, à mão; daí em diante as versões
+chegam pelo "Procurar atualização".
+
+Clone antigo, que ainda aponta para a GFBmsoft (o do Windows, por exemplo):
+`git remote set-url origin https://github.com/GFiamoncini/GTerm.git` e
+`git fetch --prune origin`. As tags antigas continuam no clone até serem apagadas com
+`git tag -d`.
+
 ## Comandos
 
 ```bash
