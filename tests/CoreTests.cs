@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -24,7 +25,7 @@ namespace GTerm.Tests;
 
 public class ShellsTests
 {
-    [Fact]
+    [SoNoWindows]
     public void PowerShell7QuandoEstaNoPathSenaoOQueVemComOWindows()
     {
         var com = Shells.Comando("pwsh", f => f == @"C:\ps7\pwsh.exe", @"C:\outra;C:\ps7");
@@ -34,7 +35,7 @@ public class ShellsTests
         Assert.StartsWith("powershell.exe -NoLogo -NoExit -EncodedCommand ", sem.Linha);
     }
 
-    [Fact]
+    [SoNoWindows]
     public void GitBashUsaOBashDaInstalacaoENaoOMintty()
     {
         var (linha, ambiente) = Shells.Comando("gitbash",
@@ -44,7 +45,7 @@ public class ShellsTests
         Assert.Equal("1", ambiente!["CHERE_INVOKING"]);
     }
 
-    [Fact]
+    [SoNoWindows]
     public void GitBashAusenteDizOQueFazer()
     {
         var erro = Assert.Throws<FileNotFoundException>(() => Shells.Comando("gitbash", _ => false, ""));
@@ -302,7 +303,8 @@ public class ClaudeTests
         // como o Claude grava: aberto para escrita, deixando os outros lerem, gravarem e apagarem
         using (new FileStream(arquivo, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
         {
-            Assert.Throws<IOException>(() => File.ReadAllText(arquivo));
+            // no Linux o compartilhamento não é obrigatório: lá o ReadAllText não trava ninguém
+            if (OperatingSystem.IsWindows()) Assert.Throws<IOException>(() => File.ReadAllText(arquivo));
             Assert.Equal("""{ "finished": true }""", Compartilhado.Texto(arquivo));
         }
 
@@ -314,7 +316,7 @@ public class ClaudeTests
         Directory.Delete(Path.GetDirectoryName(arquivo)!, true);
     }
 
-    [Fact]
+    [SoNoWindows]
     public void InstalarERemoverHooksPreservaOQueJaHavia()
     {
         var conta = Directory.CreateTempSubdirectory("gterm-conta-").FullName;
@@ -403,7 +405,7 @@ public class ClaudeTests
 public class ConPtyTests
 {
     /// <summary>O que se escreve chega ao shell, a saída volta, e ele abre na pasta pedida.</summary>
-    [Fact]
+    [SoNoWindows]
     public async Task CmdNoPseudoconsoleRespondeNaPastaPedida()
     {
         var pasta = Directory.CreateTempSubdirectory("gterm-pty-").FullName;
@@ -861,7 +863,7 @@ public class CiaTests : IDisposable
         Assert.Null(new Abertura("", "limpo", "").Retomada);
     }
 
-    [Fact]
+    [SoNoWindows]
     public void ClaudeDoPathOuDoInstaladorNativo()
     {
         var existe = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -874,7 +876,7 @@ public class CiaTests : IDisposable
     }
 
     /// <summary>Como o cia-dash -Registrar: na frente, um por pasta (ou nome, no formato antigo), oito no máximo.</summary>
-    [Fact]
+    [SoNoWindows]
     public void RecenteVaiParaAFrenteComoOCiaGrava()
     {
         var arquivo = Path.Combine(_raiz, "estado.json");
@@ -1195,8 +1197,8 @@ public class JanelaTests : IDisposable
             EstadoDoCia = Estado,
             EstadoDoCl = EstadoDoCl,
             ContaDasSessoes = ContaDoClaude,
-            Shell = "cmd",
-            Claude = "cmd.exe /k echo",
+            Shell = DeTeste.Shell,
+            Claude = DeTeste.Claude,
             UltimaPasta = Financeiro,
         };
         WorkspaceStore.Save(ws);
@@ -1262,8 +1264,8 @@ public class JanelaTests : IDisposable
 
         Assert.Equal(ws.Bases, lido.Bases);
         Assert.Equal(Estado, lido.EstadoDoCia);
-        Assert.Equal("cmd.exe /k echo", lido.Claude);
-        Assert.Equal("cmd", lido.Shell);
+        Assert.Equal(DeTeste.Claude, lido.Claude);
+        Assert.Equal(DeTeste.Shell, lido.Shell);
         Assert.Equal(Financeiro, lido.UltimaPasta);
         Assert.Null(lido.Recolhidos);
         Assert.StartsWith(Path.GetTempPath(), WorkspaceStore.FilePath, StringComparison.OrdinalIgnoreCase);
@@ -1774,8 +1776,11 @@ public class JanelaTests : IDisposable
     [AvaloniaTheory]
     [InlineData("cmd", '>')]
     [InlineData("gitbash", '$')]
+    [InlineData("bash", '$')]
     public async Task ComandoNoShellDeVerdadeTerminaVerde(string shell, char prompt)
     {
+        // cada shell no seu sistema: no outro, o Achar cairia no padrão
+        if (Shells.Todos.All(s => s.Id != shell)) return;
         Directory.CreateDirectory(_raiz);
         using var sessao = new TerminalSessao(new Projeto { Pasta = _raiz, Shell = shell });
         try
@@ -1802,7 +1807,11 @@ public class JanelaTests : IDisposable
     [AvaloniaFact]
     public async Task ComandoDeAberturaRodaEOAvisoDoHookChega()
     {
-        var projeto = new Projeto { Pasta = _raiz, Shell = "cmd", Comando = "echo aberto-%GTERM_ESTADO:~-7%" };
+        var projeto = new Projeto
+        {
+            Pasta = _raiz, Shell = DeTeste.Shell,
+            Comando = OperatingSystem.IsWindows() ? "echo aberto-%GTERM_ESTADO:~-7%" : "echo aberto-${GTERM_ESTADO: -7}",
+        };
         using var sessao = new TerminalSessao(projeto);
         sessao.Iniciar();
 
@@ -1813,7 +1822,9 @@ public class JanelaTests : IDisposable
         // o que o hook faria: o próprio shell grava o aviso no arquivo dele. O pause segura o
         // prompt, como o Claude ainda aberto: o prompt de volta diz que ele saiu (Atividade.FecharOsc),
         // e um tique que lesse o aviso antes de a marca do prompt chegar à tela ficava em Concluido
-        sessao.Modelo.Send("echo aguardando 1> \"%GTERM_ESTADO%\" & pause\r");
+        sessao.Modelo.Send(OperatingSystem.IsWindows()
+            ? "echo aguardando 1> \"%GTERM_ESTADO%\" & pause\r"
+            : "echo aguardando > \"$GTERM_ESTADO\"; read x\r");
         Assert.True(await Esperar(() => sessao.Estado == EstadoDoTerminal.Aguardando), "ficou em " + sessao.Estado);
     }
 
@@ -1824,9 +1835,9 @@ public class JanelaTests : IDisposable
     [AvaloniaFact]
     public async Task SairDigitaOComandoDeSaida()
     {
-        using var sessao = new TerminalSessao(new Projeto { Pasta = _raiz, Shell = "cmd" });
+        using var sessao = new TerminalSessao(new Projeto { Pasta = _raiz, Shell = DeTeste.Shell });
         sessao.Iniciar();
-        Assert.True(await Esperar(() => Tela(sessao).Contains('>')), "sem prompt");
+        Assert.True(await Esperar(() => Tela(sessao).Contains(DeTeste.Prompt)), "sem prompt");
 
         sessao.Modelo.Send("echo meio digitado");
         Assert.True(await Esperar(() => Tela(sessao).Contains("meio digitado")), Tela(sessao));
@@ -1874,7 +1885,7 @@ public class JanelaTests : IDisposable
             Assert.NotSame(antes, pedido);
             Assert.True(p.Vivo);
             Assert.Null(vm.Aviso);
-            Assert.True(await Esperar(() => Tela(pedido).Contains("\"/pedido 4321\"")), Tela(pedido));
+            Assert.True(await Esperar(() => Tela(pedido).Contains("/pedido 4321")), Tela(pedido));
             Assert.Equal("4321", Cia.LerEstado(Estado)!.Recentes[0].Pedido);
 
             // o Claude saiu: o terminal avisa, e o Enter abre de novo retomando, sem o pedido
@@ -2228,7 +2239,7 @@ public class JanelaTests : IDisposable
 
             // o Claude termina a resposta no projeto que ninguém está olhando: o que o hook
             // faria é gravar "concluido" no arquivo da sessão. Enquanto roda, não pede nada
-            oculta.Modelo.Send("echo concluido> \"%GTERM_ESTADO%\"\r");
+            oculta.Modelo.Send("echo concluido> \"" + DeTeste.ArquivoDeEstado + "\"\r");
             Assert.False(notas.PedeAtencao);
             Assert.True(await Esperar(() => notas.PedeAtencao), "o projeto fora da vista não chamou atenção");
             Assert.Equal("GTerm — Notas espera por você", vm.Titulo);
@@ -2244,7 +2255,8 @@ public class JanelaTests : IDisposable
             var pilula = janela.GetVisualDescendants().OfType<Button>().Single(b => b.Command == vm.AlternarAuxiliarCommand);
             Assert.Contains("destacado", pilula.Classes); // a pílula do canto fica acesa
             var auxiliar = financeiro.AuxiliarSessao!;
-            Assert.True(await Esperar(() => Tela(auxiliar).Contains(Path.GetFileName(Financeiro) + ">")), "o segundo terminal não subiu");
+            Assert.True(await Esperar(() => Tela(auxiliar).Contains(DeTeste.PromptNaPasta(Path.GetFileName(Financeiro)))),
+                "o segundo terminal não subiu: " + Tela(auxiliar));
             Foto(janela, "auxiliar.png");
             var grupos = janela.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("grupo")).ToList();
             Assert.NotEmpty(grupos);
@@ -2729,7 +2741,7 @@ public class JanelaTests : IDisposable
             Assert.Same(financeiro.Sessao!.Modelo, foco.Model);
 
             // o que se digita vai direto para o Claude, sem clicar no terminal antes
-            Assert.True(await Esperar(() => Tela(financeiro.Sessao!).Contains(">")), Tela(financeiro.Sessao!));
+            Assert.True(await Esperar(() => Tela(financeiro.Sessao!).Contains(DeTeste.Prompt)), Tela(financeiro.Sessao!));
             janela.KeyTextInput("echo digitado");
             janela.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Assert.True(await Esperar(() => Tela(financeiro.Sessao!).Contains("echo digitado")), Tela(financeiro.Sessao!));
@@ -3108,7 +3120,7 @@ public class JanelaTests : IDisposable
             await financeiro.IniciarCommand.ExecuteAsync(null);
             Assert.True(await Esperar(() => financeiro.Sessao is { Pid: not null }));
             var sessao = financeiro.Sessao!;
-            Assert.True(await Esperar(() => Tela(sessao).Contains(">")), Tela(sessao));
+            Assert.True(await Esperar(() => Tela(sessao).Contains(DeTeste.Prompt)), Tela(sessao));
 
             var botao = janela.FindControl<Button>("CodeReview")!;
             var barra = janela.FindControl<ProgressBar>("BarraDaRevisao")!;
@@ -3117,7 +3129,7 @@ public class JanelaTests : IDisposable
             Assert.False(barra.IsVisible);
             Assert.Equal("Code review", financeiro.RotuloDaRevisao);
 
-            sessao.Modelo.Send("echo pronto a> \"%GTERM_ESTADO%\"\r");
+            sessao.Modelo.Send("echo pronto a> \"" + DeTeste.ArquivoDeEstado + "\"\r");
             Assert.True(await Esperar(() => financeiro.RevisarCommand.CanExecute(null)));
             Dispatcher.UIThread.RunJobs();
             Assert.True(botao.IsEffectivelyEnabled);
@@ -3129,7 +3141,7 @@ public class JanelaTests : IDisposable
             Assert.True(await Esperar(() => Tela(sessao).Contains("/code-review")), Tela(sessao));
 
             // o Claude começou a revisão em segundo plano, cinco minutos atrás; a anterior levou dez
-            sessao.Modelo.Send("echo concluido b> \"%GTERM_ESTADO%\"\r"); // a conversa principal fica livre
+            sessao.Modelo.Send("echo concluido b> \"" + DeTeste.ArquivoDeEstado + "\"\r"); // a conversa principal fica livre
             Assert.True(await Esperar(() => financeiro.RevisarCommand.CanExecute(null)));
             RevisaoAntiga("a8antiga", 10);
             var agentes = MontarRevisao(sessao.Pid!.Value, Financeiro, "22222222-3333-4444-5555-666666666666", "a9revisao");
@@ -3232,7 +3244,7 @@ public class JanelaTests : IDisposable
             await financeiro.IniciarCommand.ExecuteAsync(null);
             Assert.True(await Esperar(() => financeiro.Sessao is { Pid: not null }));
             var sessao = financeiro.Sessao!;
-            Assert.True(await Esperar(() => Tela(sessao).Contains(">")), Tela(sessao));
+            Assert.True(await Esperar(() => Tela(sessao).Contains(DeTeste.Prompt)), Tela(sessao));
 
             var botao = janela.GetVisualDescendants().OfType<Button>()
                 .Single(b => b.IsEffectivelyVisible && ReferenceEquals(b.Command, financeiro.CompactarCommand));
@@ -3244,22 +3256,22 @@ public class JanelaTests : IDisposable
             Foto(janela, "compactar-esperando.png");
 
             // parado: o que o hook faria, gravado pelo próprio shell
-            sessao.Modelo.Send("echo pronto a> \"%GTERM_ESTADO%\"\r");
+            sessao.Modelo.Send("echo pronto a> \"" + DeTeste.ArquivoDeEstado + "\"\r");
             Assert.True(await Esperar(() => financeiro.CompactarCommand.CanExecute(null)), "ficou em " + sessao.Estado);
             Dispatcher.UIThread.RunJobs();
             Assert.True(botao.IsEffectivelyEnabled);
             Foto(janela, "compactar.png");
 
             // trabalhando, e parado de novo no fim da resposta
-            sessao.Modelo.Send("echo rodando b> \"%GTERM_ESTADO%\"\r");
+            sessao.Modelo.Send("echo rodando b> \"" + DeTeste.ArquivoDeEstado + "\"\r");
             Assert.True(await Esperar(() => !financeiro.CompactarCommand.CanExecute(null)));
-            sessao.Modelo.Send("echo concluido c> \"%GTERM_ESTADO%\"\r");
+            sessao.Modelo.Send("echo concluido c> \"" + DeTeste.ArquivoDeEstado + "\"\r");
             Assert.True(await Esperar(() => financeiro.CompactarCommand.CanExecute(null)));
 
             // perguntando: o Ctrl+C responderia à pergunta
-            sessao.Modelo.Send("echo aguardando d> \"%GTERM_ESTADO%\"\r");
+            sessao.Modelo.Send("echo aguardando d> \"" + DeTeste.ArquivoDeEstado + "\"\r");
             Assert.True(await Esperar(() => !financeiro.CompactarCommand.CanExecute(null)));
-            sessao.Modelo.Send("echo concluido e> \"%GTERM_ESTADO%\"\r");
+            sessao.Modelo.Send("echo concluido e> \"" + DeTeste.ArquivoDeEstado + "\"\r");
             Assert.True(await Esperar(() => financeiro.CompactarCommand.CanExecute(null)));
 
             // o clique: o rascunho sai, o comando entra com Enter, e o botão espera o aviso
@@ -3277,7 +3289,7 @@ public class JanelaTests : IDisposable
             Assert.Equal(EstadoDoTerminal.Rodando, sessao.Estado);
 
             // o SessionStart do fim da compactação libera
-            sessao.Modelo.Send("echo pronto f> \"%GTERM_ESTADO%\"\r");
+            sessao.Modelo.Send("echo pronto f> \"" + DeTeste.ArquivoDeEstado + "\"\r");
             Assert.True(await Esperar(() => financeiro.CompactarCommand.CanExecute(null)));
             Assert.Equal(EstadoDoTerminal.Ocioso, sessao.Estado);
 
@@ -3309,6 +3321,7 @@ public class JanelaTests : IDisposable
     [AvaloniaFact]
     public async Task UmCliqueNoRodapeProcuraEPergunta()
     {
+        if (!OperatingSystem.IsWindows()) return; // as releases são do Windows: no Linux não há atualização
         Montar();
         var dialogos = new Dialogos();
         var vm = new MainViewModel(dialogos) { VersaoEmUso = "1.0.0.16" };
@@ -3387,6 +3400,7 @@ public class JanelaTests : IDisposable
     [AvaloniaFact]
     public async Task OSobreProcuraEDizOQueAchou()
     {
+        if (!OperatingSystem.IsWindows()) return; // as releases são do Windows: no Linux não há atualização
         Montar();
         var dialogos = new Dialogos();
         var vm = new MainViewModel(dialogos) { VersaoEmUso = "1.0.0.16" };
@@ -3475,7 +3489,11 @@ public class JanelaTests : IDisposable
             Assert.Same(fundo, janela.InputHitTest(Meio(sessoes, sessoes.Bounds.Width + 10)));
             Assert.Same(fundo, janela.InputHitTest(Meio(aba, aba.Bounds.Width + 40)));
             Assert.Same(fundo, janela.InputHitTest(Meio(consumo, -18)));
-            Assert.Same(fundo, janela.InputHitTest(new Point(600, 3)));  // em cima das pílulas
+            // em cima das pílulas. No Linux os 5 de cima são a beirada que redimensiona
+            // (MainWindow.Linux.cs): lá não há moldura do sistema por fora da janela
+            Assert.Same(fundo, janela.InputHitTest(new Point(600, OperatingSystem.IsWindows() ? 3 : 7)));
+            if (!OperatingSystem.IsWindows())
+                Assert.NotSame(fundo, janela.InputHitTest(new Point(600, 2)));
             Assert.Same(fundo, janela.InputHitTest(new Point(600, 37))); // e embaixo delas
             Assert.NotSame(fundo, janela.InputHitTest(new Point(600, 44))); // fora da faixa já é o app
 
@@ -3485,14 +3503,116 @@ public class JanelaTests : IDisposable
             var terminal = janela.GetVisualDescendants().OfType<Button>().Single(b => b.Command == vm.AlternarAuxiliarCommand);
             double Direita(Control c) => c.TranslatePoint(new Point(c.Bounds.Width, 0), janela)!.Value.X;
             Assert.False(janela.IsExtendedIntoWindowDecorations);
-            Assert.Equal(janela.Bounds.Width - 10, Direita(terminal));
-            faixa.Classes.Set("naBarra", true);
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(Direita(terminal) <= janela.Bounds.Width - 3 * 45, "a pílula ficou por baixo dos botões da janela");
-            faixa.Classes.Set("naBarra", false);
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Equal(janela.Bounds.Width - 10, Direita(terminal));
+                faixa.Classes.Set("naBarra", true);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(Direita(terminal) <= janela.Bounds.Width - 3 * 45, "a pílula ficou por baixo dos botões da janela");
+                faixa.Classes.Set("naBarra", false);
+            }
+            else
+            {
+                // no Linux os botões da janela são do app, sempre na faixa, com o desenho dos do GNOME
+                var botoes = Assert.Single(janela.GetVisualDescendants().OfType<BotoesDoGnome>());
+                Assert.Empty(janela.GetVisualDescendants().OfType<Avalonia.Controls.Chrome.CaptionButtons>());
+                Assert.True(Direita(terminal) + 10 <= botoes.TranslatePoint(default, janela)!.Value.X,
+                    "a pílula ficou por baixo dos botões da janela");
+            }
         }
         finally
         {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
+    }
+
+    /// <summary>
+    /// No Linux os botões da janela são os do GNOME do usuário (o gtk.css do Dracula-AMOLED):
+    /// círculos de 14 nas cores do macOS, o símbolo só com o ponteiro em cima, e a ordem e o lado
+    /// do button-layout. Aqui com um layout dividido, para ver os dois lados.
+    /// </summary>
+    [AvaloniaFact]
+    public void BotoesDaJanelaComoOsDoGnome()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var lerLayout = BotoesDoGnome.LerLayout;
+        BotoesDoGnome.LerLayout = () => "'close,minimize:appmenu,maximize'";
+        Montar();
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        try
+        {
+            janela.Show();
+            Dispatcher.UIThread.RunJobs();
+            var lados = janela.GetVisualDescendants().OfType<BotoesDoGnome>().ToList();
+            var esquerda = Assert.Single(lados, b => b.HorizontalAlignment == Avalonia.Layout.HorizontalAlignment.Left);
+            var direita = Assert.Single(lados, b => b.HorizontalAlignment == Avalonia.Layout.HorizontalAlignment.Right);
+            static string[] Ordem(BotoesDoGnome b) =>
+                b.Children.Select(c => c.Classes.Single(k => !k.StartsWith(':'))).ToArray();
+            Assert.Equal(["close", "minimize"], Ordem(esquerda));
+            Assert.Equal(["maximize"], Ordem(direita));
+
+            // na faixa de 40, no meio dela e a 5 da beirada; os modos e as abas abrem o lugar deles
+            Rect Onde(Control c) => new(c.TranslatePoint(default, janela)!.Value, c.Bounds.Size);
+            Assert.Equal(new Rect(5, 9, 2 * 22 + 3, 22), Onde(esquerda));
+            Assert.Equal(new Rect(janela.Bounds.Width - 5 - 22, 9, 22, 22), Onde(direita));
+            Assert.True(Onde(janela.FindControl<Grid>("Modos")!).X >= Onde(esquerda).Right + 10);
+            Assert.True(Onde(janela.FindControl<Grid>("FaixaDasAbas")!).Right <= Onde(direita).X - 10);
+
+            // o círculo na cor do botão; o símbolo do Adwaita só com o ponteiro em cima
+            var maximizar = (Button)direita.Children[0];
+            var circulo = maximizar.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Single();
+            var simbolo = maximizar.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single();
+            Assert.Equal(14, circulo.Bounds.Width);
+            Assert.Equal(Color.Parse(janela.IsActive ? "#28c840" : "#3a3a3a"), ((ISolidColorBrush)circulo.Fill!).Color);
+            Assert.False(simbolo.IsVisible);
+            var meio = Onde(maximizar).Center;
+            janela.MouseMove(meio);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(simbolo.IsVisible);
+            var deMaximizar = simbolo.Data!.Bounds;
+
+            // maximiza e restaura; maximizada, o símbolo é o de restaurar (os dois quadrados)
+            janela.MouseDown(meio, MouseButton.Left);
+            janela.MouseUp(meio, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WindowState.Maximized, janela.WindowState);
+            Assert.NotEqual(deMaximizar, simbolo.Data!.Bounds);
+            janela.MouseDown(meio, MouseButton.Left);
+            janela.MouseUp(meio, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WindowState.Normal, janela.WindowState);
+            Assert.Equal(deMaximizar, simbolo.Data!.Bounds);
+
+            var minimizar = (Button)esquerda.Children[1];
+            var noMinimizar = Onde(minimizar).Center;
+            janela.MouseMove(noMinimizar);
+            janela.MouseDown(noMinimizar, MouseButton.Left);
+            janela.MouseUp(noMinimizar, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WindowState.Minimized, janela.WindowState);
+            Assert.False(simbolo.IsVisible);
+            janela.WindowState = WindowState.Normal;
+
+            // os cantos redondos: a janela transparente e o conteúdo numa moldura que corta. Aqui
+            // (sem tela) não há transparência, e o canto fica reto para não sair preto
+            Assert.Equal(Brushes.Transparent, janela.Background);
+            Assert.Contains(WindowTransparencyLevel.Transparent, janela.TransparencyLevelHint);
+            var moldura = Assert.IsType<Border>(janela.Content);
+            Assert.True(moldura.ClipToBounds);
+            Assert.IsType<Grid>(moldura.Child);
+            Assert.Same(moldura, janela.FindControl<Grid>("FaixaDasAbas")!.GetVisualAncestors().OfType<Border>().Last());
+            Assert.Equal(new CornerRadius(MainWindow.RaioDosCantos(janela.WindowState,
+                janela.ActualTransparencyLevel == WindowTransparencyLevel.Transparent)), moldura.CornerRadius);
+            Assert.Equal(15, MainWindow.RaioDosCantos(WindowState.Normal, transparente: true));
+            Assert.Equal(0, MainWindow.RaioDosCantos(WindowState.Maximized, transparente: true));
+            Assert.Equal(0, MainWindow.RaioDosCantos(WindowState.FullScreen, transparente: true));
+            Assert.Equal(0, MainWindow.RaioDosCantos(WindowState.Normal, transparente: false));
+        }
+        finally
+        {
+            BotoesDoGnome.LerLayout = lerLayout;
             vm.EncerrarTudo();
             janela.Close();
         }
@@ -4570,12 +4690,38 @@ public class JanelaTests : IDisposable
             Assert.True(glifos.Count >= 10, $"só {glifos.Count} glifos");
             Assert.All(glifos, t => Assert.Contains("Segoe Fluent Icons", t.FontFamily.ToString()));
             Assert.All(glifos, t => Assert.False(string.IsNullOrEmpty(t.Text)));
+            // fora do Windows não há Segoe: quem desenha é a GTerm Glifos, que vem junto com o app
+            if (!OperatingSystem.IsWindows())
+                Assert.All(glifos, t =>
+                {
+                    Assert.True(FontManager.Current.TryGetGlyphTypeface(new Typeface(t.FontFamily), out var fonte));
+                    Assert.Equal("GTerm Glifos", fonte!.FamilyName);
+                });
         }
         finally
         {
             vm.EncerrarTudo();
             janela.Close();
         }
+    }
+
+    /// <summary>
+    /// A GTerm Glifos (ferramentas/glifos/gerar.py) tem de ter todo glifo do Glifos no código da
+    /// Segoe: o que faltar sai de outra fonte no Linux, e lá a Nerd Font usa os mesmos códigos
+    /// para os ícones de linguagem (no lugar da lixeira aparecia o logo de uma).
+    /// </summary>
+    [AvaloniaFact]
+    public void GlifosDoLinuxCobremOsDoWindows()
+    {
+        Assert.True(FontManager.Current.TryGetGlyphTypeface(
+            new Typeface(new FontFamily("avares://GTerm/Assets/Fontes#GTerm Glifos")), out var fonte));
+        Assert.Equal("GTerm Glifos", fonte!.FamilyName);
+        var faltam = typeof(Glifos).GetFields()
+            .Where(c => c.IsLiteral)
+            .Where(c => !fonte.TryGetGlyph((uint)char.ConvertToUtf32((string)c.GetRawConstantValue()!, 0), out var g) || g == 0)
+            .Select(c => c.Name)
+            .ToList();
+        Assert.Empty(faltam);
     }
 
     /// <summary>

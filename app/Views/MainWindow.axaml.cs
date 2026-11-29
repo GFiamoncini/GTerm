@@ -30,6 +30,7 @@ public partial class MainWindow : Window, IDialogService
     public MainWindow()
     {
         InitializeComponent();
+        PrepararBarraDoLinux();
         _vm = new MainViewModel(this);
         DataContext = _vm;
 

@@ -306,7 +306,8 @@ public sealed class ConfiguracoesWindow : DialogWindow
             ItemsSource = FontManager.Current.SystemFonts.Select(f => f.Name).OrderBy(n => n).ToList(),
             FilterMode = AutoCompleteFilterMode.Contains,
             MinimumPrefixLength = 0,
-            Watermark = "Padrão (" + MainViewModel.FontePadrao.Split(',')[0] + ")",
+            // a que a lista acha nesta máquina, e não a primeira dela (no Linux, nenhuma Cascadia)
+            Watermark = "Padrão (" + new Typeface(MainViewModel.FontePadrao).GlyphTypeface.FamilyName + ")",
             Width = 320,
             HorizontalAlignment = HorizontalAlignment.Left,
         };

@@ -66,16 +66,53 @@ public sealed record Abertura(string Argumentos, string Modo, string Pedido)
 /// </summary>
 public static class Cia
 {
+    /// <summary>
+    /// Como comparar caminhos: no Windows maiúscula e minúscula são a mesma pasta; no Linux,
+    /// não (o withRecent do cia.js compara exato).
+    /// </summary>
+    public static StringComparison Caminhos =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
     /// <summary>Desvio usado só pelos testes, para nunca lerem nem gravarem o estado real do cia.</summary>
     internal static string? PastaDeTeste { get; set; }
 
     /// <summary>As bases do cia ($global:CiaBases): a primeira é a da BMSoft.</summary>
     public static List<string> BasesPadrao() =>
-        PastaDeTeste is null ? new() { @"D:\Projetos\DBISAM", @"D:\Projetos\Private" } : new();
+        PastaDeTeste is not null ? new()
+        : OperatingSystem.IsWindows() ? new() { @"D:\Projetos\DBISAM", @"D:\Projetos\Private" }
+        : BasesDoLinux(Environment.GetEnvironmentVariable("CIA_BASES"), CiaZsh());
 
     public static string EstadoPadrao() => PastaDeTeste is { } teste
         ? Path.Combine(teste, "estado.json")
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Scripts", "cia", "estado.json");
+        : OperatingSystem.IsWindows()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Scripts", "cia", "estado.json")
+        : Path.Combine(Xdg("XDG_DATA_HOME", ".local/share"), "cia", "estado.json");
+
+    /// <summary>
+    /// As bases do cia do Linux: o <c>CIA_BASES</c> (separado por <c>:</c>); sem ele (o GNOME
+    /// abre o app sem o ambiente do .zshrc), o padrão escrito no <c>cia.zsh</c>.
+    /// </summary>
+    internal static List<string> BasesDoLinux(string? variavel, string ciaZsh)
+    {
+        if (string.IsNullOrWhiteSpace(variavel) &&
+            Regex.Match(ciaZsh, @"CIA_BASES=""\$\{CIA_BASES:-([^}""]*)\}""") is { Success: true } padrao)
+            variavel = padrao.Groups[1].Value;
+        return (variavel ?? "").Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(b => b.Length > 1 ? b.TrimEnd('/') : b)
+            .Distinct()
+            .ToList();
+    }
+
+    private static string CiaZsh()
+    {
+        try { return File.ReadAllText(Path.Combine(Xdg("XDG_CONFIG_HOME", ".config"), "zsh", "cia.zsh")); }
+        catch (IOException) { return ""; }
+        catch (UnauthorizedAccessException) { return ""; }
+    }
+
+    private static string Xdg(string variavel, string padrao) =>
+        Environment.GetEnvironmentVariable(variavel) is { Length: > 0 } valor ? valor
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), padrao);
 
     /// <summary>As favoritas do cl ($global:ClFavArq), ao lado do estado do cia.</summary>
     public static string EstadoDoClPadrao() => Path.Combine(Path.GetDirectoryName(EstadoPadrao())!, "estado-cl.json");
@@ -215,8 +252,8 @@ public static class Cia
         var raiz = Abrir(arquivo);
         var nome = Path.GetFileName(pasta.TrimEnd('\\', '/'));
         bool Mesmo(JsonNode? n) => Texto(n?["caminho"]) is { Length: > 0 } caminho
-            ? caminho.Equals(pasta, StringComparison.OrdinalIgnoreCase)
-            : Texto(n?["nome"]).Equals(nome, StringComparison.OrdinalIgnoreCase);
+            ? caminho.Equals(pasta, Caminhos)
+            : Texto(n?["nome"]).Equals(nome, Caminhos);
 
         var novo = new JsonObject
         {
@@ -586,17 +623,21 @@ public static class Cia
 
     /// <summary>
     /// O claude.exe: o do PATH, senão o do instalador nativo (%USERPROFILE%\.local\bin).
+    /// No Linux, o claude, do PATH ou do ~/.local/bin, que o GNOME não põe no PATH dos apps.
     /// Null quando não há. Os parâmetros só são trocados nos testes.
     /// </summary>
-    public static string? Executavel(Func<string, bool>? existe = null, string? path = null, string? perfil = null)
+    public static string? Executavel(Func<string, bool>? existe = null, string? path = null, string? perfil = null,
+                                     bool? windows = null)
     {
         existe ??= File.Exists;
         path ??= Environment.GetEnvironmentVariable("PATH") ?? "";
         perfil ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var noWindows = windows ?? OperatingSystem.IsWindows();
+        var nome = noWindows ? "claude.exe" : "claude";
 
-        return path.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(p => Path.Combine(p, "claude.exe"))
-            .Append(Path.Combine(perfil, ".local", "bin", "claude.exe"))
+        return path.Split(noWindows ? ';' : ':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(p => Path.Combine(p, nome))
+            .Append(Path.Combine(perfil, ".local", "bin", nome))
             .FirstOrDefault(existe);
     }
 

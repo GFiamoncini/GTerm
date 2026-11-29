@@ -601,8 +601,12 @@ public sealed partial class MainViewModel : ObservableObject
     public double TamanhoDaFonte => _workspace.TamanhoDaFonte;
 
     // Nerd Font na frente: os ícones do prompt (oh-my-posh, starship) e de TUIs vivem na
-    // área privada do Unicode, que a Cascadia Mono pura não tem
-    public const string FontePadrao = "CaskaydiaCove NFM,CaskaydiaMono Nerd Font,JetBrainsMono NFM,Cascadia Mono,Consolas";
+    // área privada do Unicode, que a Cascadia Mono pura não tem. Depois das do Windows, os
+    // nomes com que as Nerd Fonts se instalam no Linux e, por último, a monoespaçada do
+    // sistema: sem nenhuma da lista o Avalonia caía na Inter, e o cursor se afastava do
+    // texto a cada letra (ver o CalculateTextSize do TerminalControl)
+    public const string FontePadrao = "CaskaydiaCove NFM,CaskaydiaMono Nerd Font,JetBrainsMono NFM,Cascadia Mono,Consolas," +
+        "CaskaydiaCove Nerd Font Mono,JetBrainsMono Nerd Font Mono,FiraCode Nerd Font Mono,monospace";
 
     /// <summary>Segundos terminais abertos, um por projeto; também só aparece o do selecionado.</summary>
     public ObservableCollection<TerminalSessao> Auxiliares { get; } = new();
@@ -1396,7 +1400,9 @@ public sealed partial class MainViewModel : ObservableObject
         var claude = _workspace.Claude is { Length: > 0 } proprio ? proprio
             : Cia.Executavel() is { } exe ? "\"" + exe + "\""
             : throw new FileNotFoundException(
-                @"Claude Code não encontrado: o claude.exe não está no PATH nem em %USERPROFILE%\.local\bin.");
+                OperatingSystem.IsWindows()
+                    ? @"Claude Code não encontrado: o claude.exe não está no PATH nem em %USERPROFILE%\.local\bin."
+                    : "Claude Code não encontrado: o claude não está no PATH nem em ~/.local/bin.");
 
         // isto roda na thread da tela: o contexto só é medido para quem decide por ele. O
         // Continuar retoma de qualquer tamanho, e medir era ler até 4 MB para jogar fora
@@ -1820,6 +1826,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     public async Task VerificarAtualizacaoAsync(bool forcar = false)
     {
+        // as releases são executáveis do Windows: no Linux não há o que instalar por aqui
+        if (!OperatingSystem.IsWindows()) return;
         var atual = VersaoEmUso;
         if (atual.Length == 0) return;
 

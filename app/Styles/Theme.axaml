@@ -232,7 +232,7 @@
 
   <!-- botão só com um símbolo, sem pílula: a estrela da linha da árvore, que marca e desmarca -->
   <Style Selector="Button.simbolo">
-    <Setter Property="FontFamily" Value="Segoe Fluent Icons,Segoe MDL2 Assets" />
+    <Setter Property="FontFamily" Value="Segoe Fluent Icons,Segoe MDL2 Assets,avares://GTerm/Assets/Fontes#GTerm Glifos" />
     <Setter Property="Foreground" Value="{DynamicResource TextDim}" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -399,7 +399,7 @@
 
   <!-- glifo do Segoe Fluent Icons, nos botões, na árvore e nos menus; as classes de cor servem para ele também -->
   <Style Selector="TextBlock.glifo">
-    <Setter Property="FontFamily" Value="Segoe Fluent Icons,Segoe MDL2 Assets" />
+    <Setter Property="FontFamily" Value="Segoe Fluent Icons,Segoe MDL2 Assets,avares://GTerm/Assets/Fontes#GTerm Glifos" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="TextTrimming" Value="None" />
   </Style>

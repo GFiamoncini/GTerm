@@ -155,6 +155,10 @@ public partial class TerminalControl : Grid
 
     internal bool CanRenderTextForTests => _canRenderText;
 
+    internal Typeface TypefaceForTests => _typeface;
+
+    internal Size CellSizeForTests => _consoleTextSize;
+
     public RightClickAction RightClickAction
     {
         get => GetValue(RightClickActionProperty);
@@ -808,15 +812,33 @@ public partial class TerminalControl : Grid
         return Color.FromRgb(value, value, value);
     }
 
+    // GTerm: o texto sai em trechos corridos, cada letra com a largura dela, e o cursor anda
+    // pela largura do "a". Com fonte proporcional as duas contas não batem e o cursor se
+    // afasta do texto a cada letra: foi o que houve no Linux, onde nenhuma fonte pedida
+    // existia e o Avalonia caía na Inter. Proporcional não serve; vale a monoespaçada do
+    // sistema ("monospace" no fontconfig, Consolas no Windows).
+    private static readonly string[] MonoespacadasDeReserva = ["monospace", "Consolas", "Courier New"];
+
     private void CalculateTextSize()
     {
-        if (TryCalculateTextMetrics(FontFamily, FontSize, out _typeface, out _consoleTextSize))
+        foreach (var familia in MonoespacadasDeReserva.Prepend(FontFamily))
+        {
+            if (TryCalculateTextMetrics(familia, FontSize, out var typeface, out var size, out var monoespacada) && monoespacada)
+            {
+                _typeface = typeface;
+                _consoleTextSize = size;
+                _canRenderText = true;
+                return;
+            }
+        }
+
+        if (TryCalculateTextMetrics(FontFamily, FontSize, out _typeface, out _consoleTextSize, out _))
         {
             _canRenderText = true;
             return;
         }
 
-        if (TryCalculateTextMetrics(Avalonia.Media.FontFamily.Default, FontSize, out _typeface, out _consoleTextSize))
+        if (TryCalculateTextMetrics(Avalonia.Media.FontFamily.Default, FontSize, out _typeface, out _consoleTextSize, out _))
         {
             _canRenderText = true;
             return;
@@ -827,22 +849,28 @@ public partial class TerminalControl : Grid
         _canRenderText = true;
     }
 
-    private static bool TryCalculateTextMetrics(Avalonia.Media.FontFamily fontFamily, double fontSize, out Typeface typeface, out Size size)
+    private static bool TryCalculateTextMetrics(Avalonia.Media.FontFamily fontFamily, double fontSize, out Typeface typeface, out Size size, out bool monospaced)
     {
         try
         {
             typeface = new Typeface(fontFamily);
-            var shaped = TextShaper.Current.ShapeText("a", new TextShaperOptions(typeface.GlyphTypeface, fontSize));
-            var run = new ShapedTextRun(shaped, new GenericTextRunProperties(typeface, fontSize));
-            size = run.Size;
+            size = MeasureText(typeface, fontSize, "a");
+            monospaced = Math.Abs(MeasureText(typeface, fontSize, "i").Width - MeasureText(typeface, fontSize, "M").Width) < 0.01;
             return true;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)
         {
             typeface = default;
             size = default;
+            monospaced = false;
             return false;
         }
+    }
+
+    private static Size MeasureText(Typeface typeface, double fontSize, string text)
+    {
+        var shaped = TextShaper.Current.ShapeText(text, new TextShaperOptions(typeface.GlyphTypeface, fontSize));
+        return new ShapedTextRun(shaped, new GenericTextRunProperties(typeface, fontSize)).Size;
     }
 
     private void RefreshFromModel()

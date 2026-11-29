@@ -67,7 +67,7 @@ public sealed record Arranque(string Linha, string Pasta, Dictionary<string, str
 public sealed partial class TerminalSessao : ObservableObject, IDisposable
 {
     private readonly Func<Arranque> _arranque;
-    private ConPty? _pty;
+    private IPseudoconsole? _pty;
     private int _colunas = 100;
     private int _linhas = 24;
     private bool _tamanhoConhecido;
@@ -83,7 +83,7 @@ public sealed partial class TerminalSessao : ObservableObject, IDisposable
 
     // por onde os hooks do Claude Code avisam o estado, um arquivo por terminal
     private readonly string _arquivoDeEstado =
-        Path.Combine(Path.GetTempPath(), "gterm", Guid.NewGuid().ToString("n") + ".estado");
+        Path.Combine(Temporarios.Pasta, Guid.NewGuid().ToString("n") + ".estado");
     private string _ultimoAviso = "";
 
     public TerminalControlModel Modelo { get; }
@@ -213,7 +213,11 @@ public sealed partial class TerminalSessao : ObservableObject, IDisposable
         ambiente[ClaudeHooks.VarDoArquivo] = _arquivoDeEstado;
 
         _pty?.Dispose();
-        var pty = ConPty.Iniciar(arranque.Linha, arranque.Pasta, _colunas, _linhas, ambiente);
+        var pty = Pseudoconsole.Iniciar(arranque.Linha, arranque.Pasta, _colunas, _linhas, ambiente);
+
+        // o ConPTY abre limpando a tela, e o resto do app conta com isso (o que está nela é do
+        // processo novo); o PTY do Linux não limpa nada. O histórico acima dela fica
+        if (!OperatingSystem.IsWindows()) Modelo.Feed("\x1b[H\x1b[2J");
         _pty = pty;
         Pasta = arranque.Pasta;
         _comando = string.IsNullOrWhiteSpace(arranque.Comando) ? null : arranque.Comando.Trim();
@@ -266,7 +270,7 @@ public sealed partial class TerminalSessao : ObservableObject, IDisposable
     /// retomar uma conversa longa, o Claude despeja a conversa inteira, e a janela parava
     /// até o fim, com o foco (também de fundo) esperando atrás de tudo.
     /// </summary>
-    private void LerSaida(ConPty pty, FilaDeSaida fila)
+    private void LerSaida(IPseudoconsole pty, FilaDeSaida fila)
     {
         var buffer = new byte[16 * 1024];
         try
@@ -289,7 +293,7 @@ public sealed partial class TerminalSessao : ObservableObject, IDisposable
         }
     }
 
-    private void Escoar(ConPty pty, FilaDeSaida fila, int maximo)
+    private void Escoar(IPseudoconsole pty, FilaDeSaida fila, int maximo)
     {
         if (_pty != pty) return; // resto de um shell já trocado
 
@@ -357,7 +361,7 @@ public sealed partial class TerminalSessao : ObservableObject, IDisposable
     }
 
     // entre um passo e outro o processo pode ter saído, ou a sessão ter sido descartada
-    private async Task<bool> Teclar(ConPty pty, string texto, int pausa)
+    private async Task<bool> Teclar(IPseudoconsole pty, string texto, int pausa)
     {
         if (Encerrada || _pty != pty) return false;
         pty.Escrever(Encoding.UTF8.GetBytes(texto));

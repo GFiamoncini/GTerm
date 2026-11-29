@@ -38,5 +38,9 @@ internal static class IsolamentoDoWorkspace
         // o mesmo para o cia: sem isto, um workspace novo apontaria para as bases e para o
         // estado.json reais, e favoritar num teste mexeria nos favoritos do usuário
         Cia.PastaDeTeste = raiz;
+
+        // os botões da janela no Linux seguem o button-layout do GNOME: nos testes, o padrão,
+        // e não o da máquina de quem roda
+        GTerm.Views.BotoesDoGnome.LerLayout = () => GTerm.Views.BotoesDoGnome.LayoutPadrao;
     }
 }

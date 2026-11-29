@@ -100,6 +100,12 @@ public static class ClaudeHooks
     /// </summary>
     public static string Comando(string exe, string estado)
     {
+        // no Linux, a linha do GTerm do Linux (src/lib/claude.js), sem caminho de programa: os
+        // dois GTerms reconhecem os hooks um do outro, e o app pode mudar de pasta sem eles
+        // ficarem para trás. O $$ faz dois avisos iguais seguidos serem dois avisos
+        if (!OperatingSystem.IsWindows())
+            return $"[ -z \"${VarDoArquivo}\" ] || echo \"{estado} $$\" > \"${VarDoArquivo}\" || true";
+
         var caminho = exe.Replace('\\', '/');
         // atalho: caminho com espaço vai entre aspas, o que só o bash aceita como comando;
         // evoluir quando alguém instalar o GTerm numa pasta com espaço e usar hooks em PowerShell
@@ -376,11 +382,14 @@ public static class ClaudeHooks
         File.Move(tmp, arquivo, overwrite: true);
     }
 
+    // as duas formas: a do Windows chama o GTerm.exe; a do Linux (a mesma do GTerm do Linux,
+    // o isOurs de src/lib/claude.js) grava direto no arquivo da variável
     private static bool Nosso(JsonNode? grupo) =>
         grupo?["hooks"] is JsonArray comandos &&
         comandos.Any(c => c?["command"]?.GetValue<string>() is { } linha &&
-                          linha.Contains(" " + Argumento + " ", StringComparison.Ordinal) &&
-                          linha.Contains("GTerm", StringComparison.OrdinalIgnoreCase));
+                          (linha.Contains(" " + Argumento + " ", StringComparison.Ordinal) &&
+                           linha.Contains("GTerm", StringComparison.OrdinalIgnoreCase) ||
+                           linha.Contains("$" + VarDoArquivo, StringComparison.Ordinal)));
 
     private static void Tirar(JsonObject raiz)
     {

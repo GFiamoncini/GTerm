@@ -370,6 +370,11 @@ e por isso confirma antes.
   foco (também de fundo) esperando atrás. O XTerm.NET fica na 1.0.16 ou mais (o porquê
   está no csproj do vendor): a 1.0.12 do AvaloniaTerminal original não passava de
   500 KB/s. Despejo de 2 MB pelo pseudoconsole: 8,9 s antes, 1,5 s depois.
+- O XTerm.NET 1.0.16 ignora o prefixo das sequências CSI privadas: o `ESC[>4;2m` do Claude
+  virava sublinhado e esmaecido, e o `ESC[?u` restaurava o cursor, que passava a desenhar no
+  alto, por cima do que já estava lá. O `FiltroDeSequencias` do vendor as tira antes. No
+  Windows o ConPTY já as consome, por isso só apareceu no Linux. Indo para a 3.x (que pede o
+  .NET 10), o filtro pode sair; `SequenciasPrivadasTests` diz se pode.
 - Terminal que não está à vista não se mede, e o shell espera a medida para subir: por
   isso as sessões dos projetos emprestam a medida umas às outras (`TerminalSessao.Medir`).
   Painel e segundo terminal têm outro tamanho e ficam de fora.
@@ -411,7 +416,10 @@ e por isso confirma antes.
   a cor vence); o Code review rodando (`revisando`) e o convite do rodapé ficam legíveis de
   propósito. `quieta` (só no cabeçalho do cartão do terminal, e só no GTerm) não troca a cor
   nem o ícone da ação: esconde o fundo e o contorno até o mouse chegar. **Glifo sai de `Controls\Glifos`** (no XAML `{x:Static c:Glifos.Nome}`), nunca
-  escrito direto; os da Nerd Font (tipo do projeto, git do quadro, classe `nerd`) são de
+  escrito direto. Glifo novo ganha também uma linha em `ferramentas/glifos/gerar.py`, que gera
+  a `Assets/Fontes/GTermGlifos.ttf`: a Segoe só existe no Windows, e no Linux quem desenha é
+  essa fonte, com os ícones da Fluent UI System Icons (MIT) nos mesmos códigos (o teste
+  `GlifosDoLinuxCobremOsDoWindows` avisa quando falta). Os da Nerd Font (tipo do projeto, git do quadro, classe `nerd`) são de
   outra fonte e ficam onde estão. Diálogos: o rótulo passa por `DialogWindow.Rotular` (a
   tabela `Acoes`). Estilo do conteúdo do botão com `>` (o menu e a paleta da Cor são
   descendentes lógicos do botão: com o seletor de descendente, o que estava dentro deles

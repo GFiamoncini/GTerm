@@ -61,7 +61,8 @@ public class TerminalLinksTests : IDisposable
         var arquivo = Path.Combine(_pasta, "app", "Views", "MainWindow.axaml.cs");
 
         Assert.Equal(arquivo, Clicar("em app/Views/MainWindow.axaml.cs:42 o botão", "Views"));
-        Assert.Equal(arquivo, Clicar(@"em app\Views\MainWindow.axaml.cs:42:7.", "MainWindow"));
+        if (OperatingSystem.IsWindows()) // no Linux a contrabarra não separa pasta
+            Assert.Equal(arquivo, Clicar(@"em app\Views\MainWindow.axaml.cs:42:7.", "MainWindow"));
         Assert.Equal(Path.Combine(_pasta, "CLAUDE.md"), Clicar("leia o CLAUDE.md antes", "CLAUDE"));
 
         // uma palavra solta que por acaso é uma pasta do projeto não é link, e o que não existe também não

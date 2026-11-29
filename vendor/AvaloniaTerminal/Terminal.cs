@@ -9,6 +9,7 @@ public sealed class Terminal
 {
     private readonly EngineTerminal _terminal;
     private readonly TerminalOptions _options;
+    private readonly FiltroDeSequencias _filtro = new(); // GTerm: ver a classe
 
     public Terminal(TerminalOptions? options = null)
     {
@@ -60,7 +61,7 @@ public sealed class Terminal
 
     public void Feed(string text)
     {
-        _terminal.Write(text);
+        _terminal.Write(_filtro.Filtrar(text));
     }
 
     public void Feed(byte[] data, int len = -1)
@@ -71,7 +72,7 @@ public sealed class Terminal
             return;
         }
 
-        _terminal.Write(Encoding.UTF8.GetString(data, 0, actualLength));
+        Feed(Encoding.UTF8.GetString(data, 0, actualLength));
     }
 
     public void Resize(int cols, int rows)

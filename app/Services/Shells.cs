@@ -6,7 +6,8 @@ using System.Linq;
 namespace GTerm.Services;
 
 /// <summary>Um shell que o terminal sabe abrir.</summary>
-public sealed record Shell(string Id, string Nome)
+/// <param name="Caminho">No Linux, o executável que veio do /etc/shells.</param>
+public sealed record Shell(string Id, string Nome, string? Caminho = null)
 {
     public override string ToString() => Nome;
 }
@@ -14,14 +15,27 @@ public sealed record Shell(string Id, string Nome)
 /// <summary>Linha de comando e ambiente de cada shell, achando o executável na máquina.</summary>
 public static class Shells
 {
-    public const string Padrao = "pwsh";
+    // antes do Todos: os campos estáticos sobem na ordem do arquivo
+    /// <summary>Entradas do /etc/shells que não são shells de uso interativo.</summary>
+    private static readonly HashSet<string> Escondidos = new() { "nologin", "false", "git-shell", "tmux", "screen" };
 
-    public static readonly IReadOnlyList<Shell> Todos = new[]
+    private static readonly Dictionary<string, string> Nomes = new()
     {
-        new Shell("pwsh", "PowerShell"),
-        new Shell("cmd", "Prompt de Comando"),
-        new Shell("gitbash", "Git Bash"),
+        ["bash"] = "Bash", ["zsh"] = "Zsh", ["fish"] = "Fish", ["sh"] = "sh", ["dash"] = "Dash",
+        ["tcsh"] = "tcsh", ["csh"] = "csh", ["ksh"] = "KornShell", ["nu"] = "Nushell", ["pwsh"] = "PowerShell",
     };
+
+    /// <summary>O primeiro da lista: no Windows o PowerShell, no Linux o shell do usuário.</summary>
+    public static string Padrao => Todos[0].Id;
+
+    public static readonly IReadOnlyList<Shell> Todos = OperatingSystem.IsWindows()
+        ? new[]
+        {
+            new Shell("pwsh", "PowerShell"),
+            new Shell("cmd", "Prompt de Comando"),
+            new Shell("gitbash", "Git Bash"),
+        }
+        : DoSistema(Ler("/etc/shells"), Environment.GetEnvironmentVariable("SHELL"), File.Exists);
 
     /// <summary>Id desconhecido (workspace editado à mão) cai no padrão.</summary>
     public static Shell Achar(string? id) =>
@@ -34,6 +48,8 @@ public static class Shells
     public static (string Linha, Dictionary<string, string?>? Ambiente) Comando(
         string? id, Func<string, bool>? existe = null, string? path = null)
     {
+        if (!OperatingSystem.IsWindows()) return DoLinux(Achar(id));
+
         existe ??= File.Exists;
         path ??= Environment.GetEnvironmentVariable("PATH") ?? "";
 
@@ -69,7 +85,9 @@ public static class Shells
     /// que roda o script e sai com ele.
     /// </summary>
     public static string Painel(string script, Func<string, bool>? existe = null, string? path = null) =>
-        PowerShell(existe ?? File.Exists, path ?? Environment.GetEnvironmentVariable("PATH") ?? "") +
+        !OperatingSystem.IsWindows()
+        ? Cia.Aspas(Todos[0].Caminho ?? "/bin/sh") + " -c " + Cia.Aspas(script)
+        : PowerShell(existe ?? File.Exists, path ?? Environment.GetEnvironmentVariable("PATH") ?? "") +
         " -NoLogo -NoProfile -EncodedCommand " + Codificar(script);
 
     private static string PowerShell(Func<string, bool> existe, string path) =>
@@ -123,4 +141,105 @@ public static class Shells
             .Select(r => Path.Combine(r, "bin", "bash.exe"))
             .FirstOrDefault(existe);
     }
+
+    // ------------------------------------------------------------------ Linux
+
+    /// <summary>
+    /// Um perfil por shell do /etc/shells, o do usuário em primeiro: a mesma regra do GTerm
+    /// do Linux (<c>src/lib/shells.js</c>). O Fedora lista /bin/bash e /usr/bin/bash: fica o
+    /// primeiro que existir.
+    /// </summary>
+    internal static IReadOnlyList<Shell> DoSistema(string texto, string? doUsuario, Func<string, bool> existe)
+    {
+        var lista = new List<Shell>();
+        foreach (var bruta in texto.Split('\n'))
+        {
+            var linha = bruta.Trim();
+            if (linha.Length == 0 || linha.StartsWith('#')) continue;
+            var id = linha[(linha.LastIndexOf('/') + 1)..];
+            if (Escondidos.Contains(id) || lista.Any(s => s.Id == id) || !existe(linha)) continue;
+            lista.Add(new Shell(id, Nomes.GetValueOrDefault(id, id), linha));
+        }
+
+        if (doUsuario is { Length: > 0 })
+        {
+            var id = doUsuario[(doUsuario.LastIndexOf('/') + 1)..];
+            var dele = lista.FirstOrDefault(s => s.Id == id) ?? new Shell(id, Nomes.GetValueOrDefault(id, id), doUsuario);
+            lista.Remove(dele);
+            lista.Insert(0, dele);
+        }
+        if (lista.Count == 0) lista.Add(new Shell("sh", "sh", "/bin/sh"));
+        return lista;
+    }
+
+    private static string Ler(string arquivo)
+    {
+        try { return File.ReadAllText(arquivo); }
+        catch (IOException) { return ""; }
+        catch (UnauthorizedAccessException) { return ""; }
+    }
+
+    /// <summary>
+    /// O shell interativo, sem ser de login (como o Ptyxis e o GTerm do Linux), com a marca
+    /// do fim de cada comando: no bash pelo PROMPT_COMMAND, como no Git Bash; no zsh por um
+    /// .zshenv do GTerm que devolve o ZDOTDIR do usuário (o jeito do kitty e do ghostty).
+    /// </summary>
+    private static (string Linha, Dictionary<string, string?>? Ambiente) DoLinux(Shell shell)
+    {
+        var linha = Cia.Aspas(shell.Caminho ?? shell.Id);
+        switch (shell.Id)
+        {
+            // o sh do Fedora é o bash, que também roda o PROMPT_COMMAND; o dash só ignora
+            case "bash" or "sh":
+                return (linha, new Dictionary<string, string?>
+                {
+                    ["PROMPT_COMMAND"] = @"printf '\033]133;D;%s\007' ""$?""",
+                });
+
+            case "zsh":
+                var pasta = Path.Combine(Temporarios.Pasta, "zsh");
+                Directory.CreateDirectory(pasta);
+                var zshenv = Path.Combine(pasta, ".zshenv");
+                if (!File.Exists(zshenv) || File.ReadAllText(zshenv) != IntegracaoDoZsh)
+                    File.WriteAllText(zshenv, IntegracaoDoZsh);
+                return (linha, new Dictionary<string, string?>
+                {
+                    ["GTERM_ZDOTDIR"] = Environment.GetEnvironmentVariable("ZDOTDIR"),
+                    ["ZDOTDIR"] = pasta,
+                });
+
+            default:
+                return (linha, null);
+        }
+    }
+
+    /// <summary>
+    /// Roda antes de tudo do usuário: devolve o ZDOTDIR dele (o .zshrc vem de lá), carrega
+    /// o .zshenv dele e põe a marca no começo do precmd, para ela ver o <c>$?</c> do comando.
+    /// </summary>
+    private const string IntegracaoDoZsh = """
+        # GTerm: devolve o ZDOTDIR do usuário e marca o fim de cada comando (OSC 133;D)
+        if [[ -n ${GTERM_ZDOTDIR-} ]]; then ZDOTDIR=$GTERM_ZDOTDIR; else unset ZDOTDIR; fi
+        unset GTERM_ZDOTDIR
+        [[ -f ${ZDOTDIR:-$HOME}/.zshenv ]] && builtin source ${ZDOTDIR:-$HOME}/.zshenv
+        if [[ -o interactive ]]; then
+          __gterm_marca() { builtin print -n "\e]133;D;$?\a" }
+          typeset -ga precmd_functions
+          precmd_functions=(__gterm_marca ${precmd_functions:#__gterm_marca})
+        fi
+
+        """;
+}
+
+/// <summary>
+/// Onde ficam os arquivos de cada terminal (o do estado dos hooks, a integração do zsh).
+/// No Linux, o $XDG_RUNTIME_DIR: só do usuário. No /tmp, outro usuário da máquina poderia
+/// criar antes o .zshenv que o zsh do GTerm vai carregar.
+/// </summary>
+public static class Temporarios
+{
+    public static string Pasta =>
+        OperatingSystem.IsWindows() ? Path.Combine(Path.GetTempPath(), "gterm")
+        : Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } run ? Path.Combine(run, "gterm")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "gterm");
 }
