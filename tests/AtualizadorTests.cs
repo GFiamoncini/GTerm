@@ -18,17 +18,17 @@ public class AtualizadorTests
     private const string ReleaseJson = """
     {
       "tag_name": "1.0.0.2",
-      "html_url": "https://github.com/GFBmsoft/GTerm/releases/tag/1.0.0.2",
+      "html_url": "https://github.com/GFiamoncini/GTerm/releases/tag/1.0.0.2",
       "assets": [
         {
           "name": "GTerm-1.0.0.2.exe",
           "size": 26214400,
-          "browser_download_url": "https://github.com/GFBmsoft/GTerm/releases/download/1.0.0.2/GTerm-1.0.0.2.exe"
+          "browser_download_url": "https://github.com/GFiamoncini/GTerm/releases/download/1.0.0.2/GTerm-1.0.0.2.exe"
         },
         {
           "name": "GTerm-1.0.0.2-standalone.exe",
           "size": 93323264,
-          "browser_download_url": "https://github.com/GFBmsoft/GTerm/releases/download/1.0.0.2/GTerm-1.0.0.2-standalone.exe"
+          "browser_download_url": "https://github.com/GFiamoncini/GTerm/releases/download/1.0.0.2/GTerm-1.0.0.2-standalone.exe"
         }
       ]
     }
@@ -86,14 +86,14 @@ public class AtualizadorTests
     [Fact]
     public void SemAApiAReleaseVemDoRedirecionamentoDoSite()
     {
-        var release = Atualizador.ReleaseDoDestino("https://github.com/GFBmsoft/GTerm/releases/tag/1.0.0.6")!;
+        var release = Atualizador.ReleaseDoDestino("https://github.com/GFiamoncini/GTerm/releases/tag/1.0.0.6")!;
         Assert.Equal("1.0.0.6", release.Tag);
-        Assert.Equal("https://github.com/GFBmsoft/GTerm/releases/download/1.0.0.6/GTerm-1.0.0.6-standalone.exe",
+        Assert.Equal("https://github.com/GFiamoncini/GTerm/releases/download/1.0.0.6/GTerm-1.0.0.6-standalone.exe",
             release.Standalone!.Url);
 
         // repositório sem release nenhuma cai na lista, sem tag
-        Assert.Null(Atualizador.ReleaseDoDestino("https://github.com/GFBmsoft/GTerm/releases"));
-        Assert.Null(Atualizador.ReleaseDoDestino("https://github.com/GFBmsoft/GTerm/releases/tag/rascunho"));
+        Assert.Null(Atualizador.ReleaseDoDestino("https://github.com/GFiamoncini/GTerm/releases"));
+        Assert.Null(Atualizador.ReleaseDoDestino("https://github.com/GFiamoncini/GTerm/releases/tag/rascunho"));
         Assert.Null(Atualizador.ReleaseDoDestino(null));
     }
 

@@ -20,7 +20,7 @@ namespace GTerm.Services;
 public static class Atualizador
 {
     /// <summary>Repositório de onde o próprio app se atualiza.</summary>
-    public const string Slug = "GFBmsoft/GTerm";
+    public const string Slug = "GFiamoncini/GTerm";
 
     /// <summary>Sufixo do executável antigo, apagado na abertura seguinte.</summary>
     public const string SufixoAntigo = ".old";
