@@ -298,7 +298,8 @@ public class LinuxTests
         Assert.Empty(Cia.BasesDoLinux("", ""));
     }
 
-    [Fact]
+    // no Windows o Path.Combine junta com \, e o caminho do Linux sairia /usr/bin\claude
+    [SoNoLinux]
     public void ClaudeDoPathOuDoInstaladorNativoNoLinux()
     {
         Assert.Equal("/usr/bin/claude",
