@@ -5,7 +5,7 @@ Orientações para trabalhar neste repositório.
 ## O que é
 
 GTerm: o `cia` do usuário (o atalho do perfil que abre o Claude num projeto) com tela,
-vários terminais numa janela só (C# / .NET 8 + Avalonia), um por projeto. A árvore à
+vários terminais numa janela só (C# / .NET 10 + Avalonia), um por projeto. A árvore à
 esquerda é a lista do dashboard do cia (`C:\Users\GF\Scripts\cia\cia-dash.ps1`): Favoritos,
 Recentes e uma pasta por base (`D:\Projetos\DBISAM`, `D:\Projetos\Private`). Os projetos
 com o Claude aberto viram abas em cima do terminal, cada uma na cor do projeto. Divisão do
@@ -44,7 +44,7 @@ favoritos do usuário.
 
 Mesmo esquema do GRepos. O workflow `.github/workflows/build.yml` compila e testa a cada
 push na main (artefatos de 30 dias) e, num push de tag `1.0.0.N`, publica a Release com
-dois executáveis de arquivo único: `GTerm-<tag>.exe` (precisa do .NET 8 Desktop Runtime) e
+dois executáveis de arquivo único: `GTerm-<tag>.exe` (precisa do .NET 10 Desktop Runtime) e
 `GTerm-<tag>-standalone.exe`. A versão do executável vem da tag; build local não tem
 versão e mostra "build local" no Sobre das Configurações. Os dois saem com `PublishReadyToRun`: sem ele o
 app leva o dobro para abrir e para montar a árvore, compilando na hora.
@@ -353,7 +353,7 @@ e por isso confirma antes.
   oh-my-posh não carregou) e um `claude` aberto lá dentro se achando sessão filha. Por
   isso `Program.Main` chama `ClaudeHooks.LimparHeranca()` antes de subir a janela. Ainda
   assim, para o usuário testar, prefira abrir pelo Explorer:
-  `explorer.exe app\bin\Debug\net8.0\GTerm.exe`.
+  `explorer.exe app\bin\Debug\net10.0\GTerm.exe`.
 - `Program.Main` trata `--estado` antes de tocar no Avalonia: é chamado a cada evento do
   Claude e precisa sair em ~100 ms. Nada de inicialização antes desse `if`.
 - Os hooks apontam para o caminho do executável que os instalou. Uma versão publicada

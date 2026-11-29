@@ -40,7 +40,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       # xunit: shells, pseudoconsole, hooks do Claude e a janela headless, que
       # desenha de verdade (Skia): é o que pega erro de binding.
@@ -95,7 +95,7 @@ jobs:
       # PublishReadyToRun leva o código já compilado no .exe, que cresce um terço:
       # sem isso a compilação na hora dobra o tempo de abrir o app e de montar a
       # árvore (medido: 1,6 s contra 0,75 s para abrir).
-      - name: Publicar (precisa do .NET 8 Desktop Runtime)
+      - name: Publicar (precisa do .NET 10 Desktop Runtime)
         run: >
           dotnet publish app/GTerm.csproj -c Release -r win-x64
           --self-contained false -p:PublishSingleFile=true
@@ -162,7 +162,7 @@ jobs:
           @(
               '## Downloads'
               ''
-              "- ``GTerm-$tag.exe``: precisa do [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) instalado."
+              "- ``GTerm-$tag.exe``: precisa do [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) instalado."
               "- ``GTerm-$tag-standalone.exe``: não precisa de nada instalado, por isso é bem maior."
               ''
               "## $titulo"

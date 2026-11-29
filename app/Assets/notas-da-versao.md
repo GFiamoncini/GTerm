@@ -1,3 +1,8 @@
+## 1.0.0.37 — 29/11/2026
+- **O GTerm também roda no Linux** (no Fedora, com o GNOME): os projetos do cia do Linux na árvore, o Claude direto no terminal de cada projeto, os shells do sistema e os botões da janela no lado e na ordem do GNOME. Por enquanto não há download para o Linux: ele é compilado a partir do código.
+- **Agora em .NET 10**: o GTerm-1.0.0.37.exe precisa do .NET 10 Desktop Runtime instalado, porque o .NET 8 deixou de ter suporte em novembro. O GTerm-1.0.0.37-standalone.exe continua sem precisar de nada.
+- As atualizações passam a vir de github.com/GFiamoncini/GTerm.
+
 ## 1.0.0.36 — 19/11/2026
 - **O ▶ abre no que falta no GNotas**: num projeto com item pendente na nota do caderno Projetos, o ▶ da árvore, o Enter, o duplo clique e o botão verde do quadro abrem o Claude direto na /gnotas. Sem nada pendente, abrem como sempre: retomam a sessão de hoje ou abrem na skill do projeto. O botão do quadro passa a dizer "Abrir nas Notas", e a sessão de hoje fica no Continuar a última. Para abrir sem as notas, use o Abrir o Claude do clique direito ou a Sessão nova.
 
