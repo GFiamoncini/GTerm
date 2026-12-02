@@ -30,6 +30,9 @@ public partial class MainWindow : Window, IDialogService
     public MainWindow()
     {
         InitializeComponent();
+        // O CenterScreen do Avalonia centra no monitor que contém a posição da janela, e antes de abrir ela está em
+        // (0,0): com o primário à direita, abria no monitor da esquerda. Posta no primário, o CenterScreen centra nele.
+        if (Screens.Primary is { } principal) Position = principal.WorkingArea.Position;
         PrepararBarraDoLinux();
         _vm = new MainViewModel(this);
         DataContext = _vm;
