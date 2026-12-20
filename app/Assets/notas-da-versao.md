@@ -1,3 +1,8 @@
+## 1.0.0.48 — 20/12/2026
+- **Para quem está na 1.0.0.37**: esta versão traz o que está nas notas da 1.0.0.38 à 1.0.0.47, logo abaixo, que tinham saído só no endereço antigo do GTerm: o cartão Agentes, o segundo terminal ao lado, as pastas com projetos dentro na árvore, a pausa no limite da sessão do plano e no horário limite, e a fonte do terminal como no Windows Terminal. Ao abrir esta versão, os hooks do Claude Code são atualizados sozinhos.
+- **Para quem está na 1.0.0.47**: as atualizações passam a vir de github.com/GFiamoncini/GTerm, o GTerm-1.0.0.48.exe precisa do .NET 10 Desktop Runtime instalado (o standalone continua sem precisar de nada), e o GTerm também roda no Linux (veja a 1.0.0.37).
+- A janela abre no monitor principal. Com ele à direita de outro, ela abria no da esquerda.
+
 ## 1.0.0.47 — 18/12/2026
 - **Agentes, ao lado do terminal**: a pílula Agentes, ao lado da Consumo, abre um cartão com os agentes e subagentes que o Claude chamou na conversa, na ordem em que começaram. No topo fica o Claude, que brilha em laranja enquanto trabalha; embaixo, cada agente com o tipo na cor dele (Explore, Plan, o code review, os seus), o modelo, a descrição, a hora em que começou, quanto levou e quantos passos deu. O anel diz se ele está rodando, se terminou ou se parou, e, enquanto roda, o fio que o liga ao Claude anda e aparece a última ferramenta que ele usou. Com o projeto parado, o cartão mostra a última conversa dele. O cartão fica aberto ou fechado para todos os projetos, como o do consumo.
 
