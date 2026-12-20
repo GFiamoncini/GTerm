@@ -13,14 +13,14 @@ using System.Text.RegularExpressions;
 namespace GTerm.Services;
 
 /// <summary>Uma pasta de projeto dentro de uma das bases do cia.</summary>
-/// <param name="Base">A pasta de onde ele veio (D:\Projetos\DBISAM, D:\Projetos\Private...).</param>
-/// <param name="Tipo">delphi, csharp, go, node, python, pwsh ou pasta: decide o ícone.</param>
+/// <param name="Base">A pasta de onde ele veio (uma das <see cref="Models.Workspace.Bases"/>).</param>
+/// <param name="Tipo">csharp, go, node, python, pwsh ou pasta: decide o ícone.</param>
 /// <param name="Subpastas">Pasta sem tipo com subpastas: abre na árvore, como no Explorer.</param>
 public sealed record ProjetoDoCia(string Nome, string Pasta, string Base, string Tipo, bool Subpastas = false);
 
 /// <summary>Um projeto aberto pelo cia: entra na lista de recentes.</summary>
 /// <param name="Referencia">O caminho do projeto; no formato antigo do estado, só o nome.</param>
-public sealed record Recente(string Referencia, DateTime? Quando, string Pedido, string Modo);
+public sealed record Recente(string Referencia, DateTime? Quando, string Modo);
 
 public sealed record EstadoDoCia(IReadOnlyList<string> Favoritos, IReadOnlyList<Recente> Recentes)
 {
@@ -47,10 +47,9 @@ public sealed record InfoDoGit(bool Repositorio, bool Erro, string Branch, int A
 }
 
 /// <summary>Como o Claude abre no projeto, decidido como o cia decidiria.</summary>
-/// <param name="Argumentos">Da linha de comando do claude: --resume ou a skill.</param>
-/// <param name="Modo">O que vai para o recente (retomada, writer, memória, pr, limpo).</param>
-/// <param name="Pedido">O número do pedido do Mantis, ou vazio.</param>
-public sealed record Abertura(string Argumentos, string Modo, string Pedido)
+/// <param name="Argumentos">Da linha de comando do claude: --resume, a skill ou nada.</param>
+/// <param name="Modo">O que vai para o recente (retomada, memória, abriu, gnotas, limpo).</param>
+public sealed record Abertura(string Argumentos, string Modo)
 {
     private const string Resume = "--resume ";
 
@@ -77,10 +76,10 @@ public static class Cia
     /// <summary>Desvio usado só pelos testes, para nunca lerem nem gravarem o estado real do cia.</summary>
     internal static string? PastaDeTeste { get; set; }
 
-    /// <summary>As bases do cia ($global:CiaBases): a primeira é a da BMSoft.</summary>
+    /// <summary>As bases do cia ($global:CiaBases no Windows, CIA_BASES no Linux).</summary>
     public static List<string> BasesPadrao() =>
         PastaDeTeste is not null ? new()
-        : OperatingSystem.IsWindows() ? new() { @"D:\Projetos\DBISAM", @"D:\Projetos\Private" }
+        : OperatingSystem.IsWindows() ? new() { @"D:\Projetos\Private" }
         : BasesDoLinux(Environment.GetEnvironmentVariable("CIA_BASES"), CiaZsh());
 
     public static string EstadoPadrao() => PastaDeTeste is { } teste
@@ -201,7 +200,6 @@ public static class Cia
             arquivos.Any(a => finais.Any(f => a.EndsWith(f, StringComparison.OrdinalIgnoreCase)));
         bool Existe(string nome) => arquivos.Any(a => a.Equals(nome, StringComparison.OrdinalIgnoreCase));
 
-        if (Termina(".dproj", ".dpr", ".pas")) return "delphi";
         if (Termina(".sln", ".csproj")) return "csharp";
         if (Existe("go.mod")) return "go";
         if (Existe("package.json")) return "node";
@@ -212,11 +210,10 @@ public static class Cia
 
     /// <summary>
     /// O ícone do tipo, em Nerd Font, com a cor do tema do Terminal-Icons (o mesmo do ls e
-    /// do dashboard do cia). Delphi não existe lá: é o "D" em caixa.
+    /// do dashboard do cia).
     /// </summary>
     public static (string Glifo, string Cor) Icone(string tipo) => tipo switch
     {
-        "delphi" => (char.ConvertFromUtf32(0xF0B0B), "#EE5F5B"),
         "csharp" => ("\uE70C", "#EE82EE"),
         "go" => ("\uE724", "#20B2AA"),
         "node" => ("\uE718", "#6B8E23"),
@@ -228,7 +225,6 @@ public static class Cia
     /// <summary>O nome do tipo, ao lado da pasta no quadro do projeto.</summary>
     public static string NomeDoTipo(string tipo) => tipo switch
     {
-        "delphi" => "Delphi",
         "csharp" => "C# / .NET",
         "go" => "Go",
         "node" => "Node",
@@ -261,7 +257,6 @@ public static class Cia
                 DateTime.TryParse(Texto(n?["quando"]), CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var q)
                     ? q
                     : null,
-                Texto(n?["pedido"]),
                 Texto(n?["modo"])))
             .Where(r => r.Referencia.Length > 0)
             .ToList();
@@ -283,7 +278,7 @@ public static class Cia
     /// Põe o projeto na frente dos recentes, como o <c>cia-dash -Registrar</c>: um por pasta
     /// (no formato antigo, por nome) e oito no máximo.
     /// </summary>
-    public static void RegistrarRecente(string arquivo, string pasta, string pedido, string modo, DateTime quando)
+    public static void RegistrarRecente(string arquivo, string pasta, string modo, DateTime quando)
     {
         var raiz = Abrir(arquivo);
         var nome = Path.GetFileName(pasta.TrimEnd('\\', '/'));
@@ -296,7 +291,6 @@ public static class Cia
             ["caminho"] = pasta,
             ["nome"] = nome,
             ["quando"] = quando.ToString("s", CultureInfo.InvariantCulture),
-            ["pedido"] = pedido,
             ["modo"] = modo,
         };
         var antigos = Itens(raiz["recentes"]).Where(n => n is not null && !Mesmo(n)).Take(7).Select(n => n!.DeepClone());
@@ -583,30 +577,31 @@ public static class Cia
     /// O que o Open-CIA (Modules\aliases.ps1) decide ao abrir o projeto, para o GTerm chamar
     /// o Claude direto, sem shell no meio. Sem modo, retoma a última sessão com conversa só se
     /// ela for <see cref="Retomavel"/> (de hoje e pequena); <see cref="ModoContinuar"/> retoma
-    /// mesmo antiga ou grande. Sem sessão a retomar, ou nos outros modos, abre na skill:
-    /// /delphi-writer na base da BMSoft, /retomar nas outras, /pedido, /delphi-pr, ou nenhuma.
-    /// Mudou lá, muda aqui.
+    /// mesmo antiga ou grande. Sem sessão a retomar, ou nos outros modos, abre numa sessão nova,
+    /// na <see cref="SkillDaSessaoNova"/>, na /gnotas ou sem skill. Mudou lá, muda aqui.
     ///
     /// A exceção de propósito é o /compact que o cia manda ao continuar uma sessão grande: leva
     /// perto de um minuto para o Claude responder. Aqui é o botão Compactar da aba.
     /// </summary>
     /// <param name="modo">
-    /// -Novo, -Limpo, -Pr, -Continuar, o número de um pedido, <see cref="ModoConversa"/> com o
-    /// id de uma conversa, ou null.
+    /// -Novo, -Limpo, -Continuar, <see cref="ModoNotas"/>, <see cref="ModoConversa"/> com o id de
+    /// uma conversa, ou null.
     /// </param>
     /// <param name="ultimaSessao">Só é chamada quando o modo retoma: os .jsonl são grandes.</param>
     /// <param name="agora">O "hoje" da regra; null é o relógio. Só os testes trocam.</param>
-    public static Abertura Decidir(string? modo, bool daBmsoft, Func<UltimaSessao?> ultimaSessao, DateTime? agora = null)
+    public static Abertura Decidir(string? modo, Func<UltimaSessao?> ultimaSessao, DateTime? agora = null) =>
+        Decidir(modo, ultimaSessao, agora, SkillDaSessaoNova);
+
+    /// <param name="skill">A da sessão nova (<see cref="SkillDaSessaoNova"/>); só os testes trocam.</param>
+    internal static Abertura Decidir(string? modo, Func<UltimaSessao?> ultimaSessao, DateTime? agora, string? skill)
     {
         // a conversa escolhida no modo Sessões, como o cl <n>: o --resume dela
         if (modo is not null && modo.StartsWith(ModoConversa, StringComparison.Ordinal) &&
             modo[ModoConversa.Length..] is { Length: > 0 } id && id.All(c => char.IsAsciiHexDigit(c) || c == '-'))
-            return new Abertura("--resume " + id, "retomada", "");
+            return new Abertura("--resume " + id, "retomada");
 
         var limpo = modo == "-Limpo";
-        var pr = modo == "-Pr";
         var notas = modo == ModoNotas;
-        var pedido = modo is { Length: > 0 } m && m.All(char.IsAsciiDigit) ? m : "";
         var sessao = modo switch
         {
             null => ultimaSessao() is { } s && Retomavel(s, agora ?? DateTime.Now) ? s : null,
@@ -615,20 +610,26 @@ public static class Cia
         };
 
         var prompt = limpo ? null
-            : pr ? "/delphi-pr"
             : notas ? "/gnotas"
-            : pedido.Length > 0 ? "/pedido " + pedido
-            : daBmsoft ? "/delphi-writer"
-            : "/retomar";
+            : skill;
         var argumentos = sessao is not null
             ? "--resume " + sessao.Id
             : prompt is null ? "" : Aspas(prompt);
 
         // o modo que o cia grava no recente
-        var gravado = limpo ? "limpo" : pr ? "pr" : notas ? "gnotas"
-            : sessao is not null ? "retomada" : daBmsoft ? "writer" : "memória";
-        return new Abertura(argumentos, gravado, pedido);
+        var gravado = limpo ? "limpo" : notas ? "gnotas"
+            : sessao is not null ? "retomada" : skill is null ? "abriu" : "memória";
+        return new Abertura(argumentos, gravado);
     }
+
+    /// <summary>
+    /// A skill da sessão nova: no Windows o /retomar, com a memória do projeto; no Linux nenhuma,
+    /// como o cia.zsh, que abre o claude sem nada. Os testes
+    /// fixam o /retomar, para valerem igual nos dois (<see cref="SkillDoSistema"/>).
+    /// </summary>
+    public static string? SkillDaSessaoNova { get; internal set; } = SkillDoSistema(OperatingSystem.IsWindows());
+
+    internal static string? SkillDoSistema(bool windows) => windows ? "/retomar" : null;
 
     /// <summary>
     /// Sessão nova na skill /gnotas: o Claude lê no caderno Projetos do GNotas o que falta no

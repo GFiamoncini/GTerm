@@ -39,6 +39,10 @@ internal static class IsolamentoDoWorkspace
         // estado.json reais, e favoritar num teste mexeria nos favoritos do usuário
         Cia.PastaDeTeste = raiz;
 
+        // a sessão nova abre no /retomar também no Linux, onde o cia abre sem skill: o eco do
+        // Claude de mentira mostra que ele subiu, e os testes valem igual nos dois sistemas
+        Cia.SkillDaSessaoNova = "/retomar";
+
         // os botões da janela no Linux seguem o button-layout do GNOME: nos testes, o padrão,
         // e não o da máquina de quem roda
         GTerm.Views.BotoesDoGnome.LerLayout = () => GTerm.Views.BotoesDoGnome.LayoutPadrao;

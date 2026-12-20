@@ -20,7 +20,6 @@ namespace GTerm.ViewModels;
 public interface IDialogService
 {
     Task<bool> ConfirmAsync(string title, string message);
-    Task<string?> PromptAsync(string title, string label);
 
     /// <summary>Devolve as preferências escolhidas, ou null quando o usuário cancela.</summary>
     /// <param name="contas">Pastas de configuração do Claude onde os avisos podem ser instalados.</param>
@@ -157,11 +156,10 @@ public sealed partial class ProjetoViewModel : ObservableObject
 {
     private readonly MainViewModel _main;
 
-    public ProjetoViewModel(ProjetoDoCia info, Projeto projeto, bool daBmsoft, MainViewModel main)
+    public ProjetoViewModel(ProjetoDoCia info, Projeto projeto, MainViewModel main)
     {
         Info = info;
         Projeto = projeto;
-        EhDaBmsoft = daBmsoft;
         _main = main;
         _corHex = GroupPalette.Normalizar(projeto.Cor) ?? GroupPalette.DoNome(info.Nome);
     }
@@ -194,15 +192,9 @@ public sealed partial class ProjetoViewModel : ObservableObject
     public string Nome => Info.Nome;
     public string Pasta => Info.Pasta;
 
-    /// <summary>O tipo (Delphi, C#, Go...) em Nerd Font, na cor do Terminal-Icons, como no cia.</summary>
+    /// <summary>O tipo (C#, Go, Python...) em Nerd Font, na cor do Terminal-Icons, como no cia.</summary>
     public string Icone => Cia.Icone(Info.Tipo).Glifo;
     public IBrush CorDoIcone => new SolidColorBrush(Color.Parse(Cia.Icone(Info.Tipo).Cor));
-
-    /// <summary>
-    /// Da primeira base, a da BMSoft: lá o cia abre na delphi-writer, e pedido do Mantis e
-    /// pull request fazem sentido. Nas outras (Private) ele abre no /retomar.
-    /// </summary>
-    public bool EhDaBmsoft { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(RotuloDoFavorito), nameof(GlifoDoFavorito))]
@@ -294,7 +286,7 @@ public sealed partial class ProjetoViewModel : ObservableObject
         "retoma a última sessão só se ela for de hoje e tiver menos de " +
         Cia.Tokens(Cia.LimiteParaRetomar) + " de contexto";
 
-    private string Skill => EhDaBmsoft ? "na /delphi-writer" : "no /retomar, com a memória do projeto";
+    private static string Skill => Cia.SkillDaSessaoNova is { } skill ? $" no {skill}, com a memória do projeto" : "";
 
     /// <summary>
     /// Embaixo do botão de abrir, o que o cia vai fazer de diferente: sem sessão, ou com uma
@@ -303,8 +295,8 @@ public sealed partial class ProjetoViewModel : ObservableObject
     public string TextoDaSessao => AbreNasNotas
             ? $"{TextoDaNota}: abre na /gnotas." + (Retomavel ? " A sessão de hoje fica no Continuar a última." : "")
         : !SessaoLida || Retomavel ? ""
-        : UltimaSessao is not { } s ? "Nenhuma sessão com conversa: abre " + Skill
-        : $"A última sessão {PorQueNaoRetoma(s)}: abre uma sessão nova {Skill}. Ela fica guardada.";
+        : UltimaSessao is not { } s ? "Nenhuma sessão com conversa: abre uma sessão nova" + Skill
+        : $"A última sessão {PorQueNaoRetoma(s)}: abre uma sessão nova{Skill}. Ela fica guardada.";
 
     private string PorQueNaoRetoma(UltimaSessao s)
     {
@@ -327,7 +319,7 @@ public sealed partial class ProjetoViewModel : ObservableObject
     // o quadro do dashboard do cia, ao lado da lista: o git, o CLAUDE.md, a sessão e a
     // última abertura. Lido a cada vez que o projeto parado é escolhido
 
-    /// <summary>Delphi, C# / .NET, Go...: ao lado da pasta, na cor do ícone.</summary>
+    /// <summary>C# / .NET, Go, Python...: ao lado da pasta, na cor do ícone.</summary>
     public string Tipo => Cia.NomeDoTipo(Info.Tipo);
 
     /// <summary>Null até o git ser lido: o quadro mostra "carregando…".</summary>
@@ -411,9 +403,8 @@ public sealed partial class ProjetoViewModel : ObservableObject
 
     public string TextoDaAbertura => UltimaAbertura?.Quando is { } q ? "aberto " + Cia.Quando(q, Agora) : "aberto";
 
-    /// <summary>" · pedido 6529 (writer)": o pedido e o modo, como o cia mostra.</summary>
-    public string DetalheDaAbertura => UltimaAbertura is not { } r ? ""
-        : (r.Pedido.Length > 0 ? " · pedido " + r.Pedido : "") + (r.Modo.Length > 0 ? $" ({r.Modo})" : "");
+    /// <summary>" (retomada)": o modo, como o cia mostra.</summary>
+    public string DetalheDaAbertura => UltimaAbertura is { Modo.Length: > 0 } r ? $" ({r.Modo})" : "";
 
     /// <summary>Null até o terminal do projeto ser iniciado, e depois de encerrado.</summary>
     [ObservableProperty]
@@ -478,8 +469,6 @@ public sealed partial class ProjetoViewModel : ObservableObject
     [RelayCommand] private Task SessaoNova() => _main.AbrirAsync(this, "-Novo");
     [RelayCommand] private Task Continuar() => _main.AbrirAsync(this, Cia.ModoContinuar);
     [RelayCommand] private Task SemSkill() => _main.AbrirAsync(this, "-Limpo");
-    [RelayCommand] private Task PullRequest() => _main.AbrirAsync(this, "-Pr");
-    [RelayCommand] private Task Pedido() => _main.AbrirPedidoAsync(this);
     [RelayCommand] private Task Notas() => _main.AbrirAsync(this, Cia.ModoNotas);
     [RelayCommand] private void Favoritar() => _main.AlternarFavorito(this);
     [RelayCommand] private Task Encerrar() => _main.EncerrarAsync(this);
@@ -818,9 +807,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var p in novos) Projetos.Add(p);
     }
 
-    // da primeira base, a da BMSoft, também quando a pasta está mais para dentro: o cia decide pelo caminho
-    private ProjetoViewModel Novo(ProjetoDoCia info) =>
-        new(info, PreferenciasDe(info), Mesma(info.Base, _workspace.Bases.FirstOrDefault()), this);
+    private ProjetoViewModel Novo(ProjetoDoCia info) => new(info, PreferenciasDe(info), this);
 
     private bool PastaAberta(string pasta) => _workspace.PastasAbertas.Any(a => Mesma(a, pasta));
 
@@ -1024,11 +1011,7 @@ public sealed partial class MainViewModel : ObservableObject
             .Where(x => x.P is not null && Visivel(x.P))
             .DistinctBy(x => x.P)
             .Take(8)
-            .Select(x => (x.P!, string.Join(" ", new[]
-            {
-                x.R.Quando is { } q ? Cia.Quando(q, agora) : "",
-                x.R.Pedido.Length > 0 ? "#" + x.R.Pedido : "",
-            }.Where(t => t.Length > 0)))));
+            .Select(x => (x.P!, x.R.Quando is { } q ? Cia.Quando(q, agora) : "")));
 
         var todos = GruposDosProjetos();
         var porGrupo = ProjetosPorGrupo(todos, Visivel);
@@ -1459,7 +1442,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Abre o Claude no terminal do projeto se ainda não houver um.</summary>
-    /// <param name="modo">-Novo, -Limpo, -Pr, -Continuar ou o número do pedido; null abre como o cia.</param>
+    /// <param name="modo">-Novo, -Limpo, -Continuar, -Notas ou uma conversa; null abre como o cia.</param>
     private void Abrir(ProjetoViewModel p, string? modo = null)
     {
         if (p.Sessao is null)
@@ -1531,14 +1514,14 @@ public sealed partial class MainViewModel : ObservableObject
         // isto roda na thread da tela: o contexto só é medido para quem decide por ele. O
         // Continuar retoma de qualquer tamanho, e medir era ler até 4 MB para jogar fora
         var agora = Relogio();
-        var abertura = Cia.Decidir(modo, p.EhDaBmsoft, () => UltimaSessaoDe(p, medirContexto: modo is null), agora);
+        var abertura = Cia.Decidir(modo, () => UltimaSessaoDe(p, medirContexto: modo is null), agora);
         retomada = abertura.Retomada;
 
         if (Directory.Exists(p.Pasta))
         {
             try
             {
-                Cia.RegistrarRecente(_workspace.EstadoDoCia, p.Pasta, abertura.Pedido, abertura.Modo, agora);
+                Cia.RegistrarRecente(_workspace.EstadoDoCia, p.Pasta, abertura.Modo, agora);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
@@ -1792,7 +1775,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// aberto ali, só depois de confirmar: ele é encerrado e outro sobe no lugar.
     /// </summary>
     /// <param name="modo">
-    /// -Novo, -Limpo, -Pr, o número do pedido ou uma conversa (<see cref="Cia.ModoConversa"/>);
+    /// -Novo, -Limpo, -Continuar, -Notas ou uma conversa (<see cref="Cia.ModoConversa"/>);
     /// null retoma a última sessão.
     /// </param>
     /// <returns>Falso quando o usuário desistiu, ou outro comando já cuidou do terminal.</returns>
@@ -1837,26 +1820,10 @@ public sealed partial class MainViewModel : ObservableObject
         Cia.ModoContinuar => ", continuando a última sessão",
         "-Novo" => " numa sessão nova",
         "-Limpo" => " sem skill",
-        "-Pr" => " no pull request",
         Cia.ModoNotas => " no que falta no GNotas",
         _ when modo.StartsWith(Cia.ModoConversa, StringComparison.Ordinal) => " na conversa escolhida",
-        _ => " no pedido " + modo,
+        _ => "",
     };
-
-    public async Task AbrirPedidoAsync(ProjetoViewModel p)
-    {
-        var pedido = (await _dialogos.PromptAsync("Pedido do Mantis", "Número do pedido"))?.Trim();
-        if (string.IsNullOrEmpty(pedido)) return;
-
-        // vai para a linha de comando do shell: só número, nada que ele possa interpretar
-        if (!pedido.All(char.IsAsciiDigit))
-        {
-            Aviso = "Número de pedido inválido: " + pedido;
-            return;
-        }
-
-        await AbrirAsync(p, pedido);
-    }
 
     /// <summary>O Claude acabou de abrir à vista: é para digitar nele.</summary>
     public event Action? ClaudeAberto;

@@ -139,28 +139,6 @@ public sealed class ConfirmWindow : DialogWindow
     }
 }
 
-// --------------------------------------------------------------------- texto
-
-public sealed class PromptWindow : DialogWindow
-{
-    public PromptWindow(string title, string label) : base(title, 380)
-    {
-        var input = new TextBox();
-        var cancel = Btn("Cancelar");
-        var ok = Btn("Confirmar", true);
-
-        cancel.Click += (_, _) => Close(null);
-        ok.Click += (_, _) => Close(input.Text);
-        input.KeyDown += (_, e) =>
-        {
-            if (e.Key == Avalonia.Input.Key.Enter) Close(input.Text);
-        };
-
-        Compose(title, new Control[] { Field(label, input) }, new[] { cancel, ok });
-        Opened += (_, _) => input.Focus();
-    }
-}
-
 // ------------------------------------------------------------------- grupo
 
 /// <summary>Nome, cor e onde o grupo fica, como no GRepos. Devolve null quando o usuário cancela.</summary>

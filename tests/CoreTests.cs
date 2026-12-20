@@ -615,7 +615,7 @@ public class CiaTests : IDisposable
             Directory.CreateDirectory(Path.Combine(b, nome));
             if (arquivo is not null) File.WriteAllText(Path.Combine(b, nome, arquivo), "");
         }
-        Projeto("Financeiro", "Financeiro.dpr");
+        Projeto("Financeiro", "Financeiro.sln");
         Projeto("bm-api", "BmApi.csproj");
         Projeto("Painel", "go.mod");
         Projeto("site", "package.json");
@@ -629,10 +629,9 @@ public class CiaTests : IDisposable
 
         Assert.Equal(new[] { "bm-api", "Docs", "Financeiro", "Painel", "scripts", "Setup", "site" },
             projetos.Select(p => p.Nome));
-        Assert.Equal(new[] { "csharp", "pasta", "delphi", "go", "python", "pwsh", "node" },
+        Assert.Equal(new[] { "csharp", "pasta", "csharp", "go", "python", "pwsh", "node" },
             projetos.Select(p => p.Tipo));
         Assert.All(projetos, p => Assert.Equal(b, p.Base));
-        Assert.Equal(char.ConvertFromUtf32(0xF0B0B), Cia.Icone("delphi").Glifo);
     }
 
     /// <summary>
@@ -645,7 +644,7 @@ public class CiaTests : IDisposable
     {
         var b = Path.Combine(_raiz, "DBISAM");
         Directory.CreateDirectory(Path.Combine(b, "Tools", "FixRec", "Win32"));
-        File.WriteAllText(Path.Combine(b, "Tools", "FixRec", "FixRec.dpr"), "");
+        File.WriteAllText(Path.Combine(b, "Tools", "FixRec", "FixRec.sln"), "");
         Directory.CreateDirectory(Path.Combine(b, "Tools", "Velhos", "Bina"));
         Directory.CreateDirectory(Path.Combine(b, "Docs"));
         Directory.CreateDirectory(Path.Combine(b, "SoGit", ".git")).Attributes |= FileAttributes.Hidden;
@@ -657,7 +656,7 @@ public class CiaTests : IDisposable
         var tools = projetos.Single(p => p.Nome == "Tools");
         var dentro = Cia.Dentro(tools.Pasta, tools.Base);
         Assert.Equal(new[] { "FixRec", "Velhos" }, dentro.Select(p => p.Nome));
-        Assert.Equal(new[] { "delphi", "pasta" }, dentro.Select(p => p.Tipo));
+        Assert.Equal(new[] { "csharp", "pasta" }, dentro.Select(p => p.Tipo));
         Assert.Equal(new[] { false, true }, dentro.Select(p => p.Subpastas)); // o Win32 do FixRec não conta
         Assert.All(dentro, p => Assert.Equal(b, p.Base));
         Assert.Empty(Cia.Dentro(Path.Combine(b, "não-existe"), b));
@@ -685,7 +684,7 @@ public class CiaTests : IDisposable
             {
               "favoritos": "Financeiro",
               "recentes": [
-                { "nome": "Notas", "quando": "2026-10-27T22:18:50", "pedido": 6529, "modo": "writer" },
+                { "nome": "Notas", "quando": "2026-10-27T22:18:50", "pedido": 6529, "modo": "memória" },
                 { "caminho": "D:\\Projetos\\Private\\GTerm", "nome": "GTerm", "quando": "", "pedido": "", "modo": "memória" }
               ]
             }
@@ -695,7 +694,6 @@ public class CiaTests : IDisposable
         Assert.Equal(new[] { "Financeiro" }, estado.Favoritos);
         Assert.Equal("Notas", estado.Recentes[0].Referencia);
         Assert.Equal(new DateTime(2026, 10, 27, 22, 18, 50), estado.Recentes[0].Quando);
-        Assert.Equal("6529", estado.Recentes[0].Pedido);
         Assert.Equal(@"D:\Projetos\Private\GTerm", estado.Recentes[1].Referencia);
         Assert.Null(estado.Recentes[1].Quando);
 
@@ -824,29 +822,33 @@ public class CiaTests : IDisposable
         var semMedida = pequena with { Contexto = null };
         UltimaSessao? NaoProcura() => throw new InvalidOperationException("a sessão não devia ser procurada");
 
-        Assert.Equal(new Abertura("--resume abc", "retomada", ""), Cia.Decidir(null, true, () => pequena, agora));
+        Assert.Equal(new Abertura("--resume abc", "retomada"), Cia.Decidir(null, () => pequena, agora));
 
         // de ontem, grande ou sem medida: sessão nova na skill, como o cia. A antiga fica guardada
-        Assert.Equal(new Abertura("/retomar", "memória", ""), Cia.Decidir(null, false, () => grande, agora));
-        Assert.Equal(new Abertura("/delphi-writer", "writer", ""), Cia.Decidir(null, true, () => deOntem, agora));
-        Assert.Equal(new Abertura("/delphi-writer", "writer", ""), Cia.Decidir(null, true, () => semMedida, agora));
+        Assert.Equal(new Abertura("/retomar", "memória"), Cia.Decidir(null, () => grande, agora));
+        Assert.Equal(new Abertura("/retomar", "memória"), Cia.Decidir(null, () => deOntem, agora));
+        Assert.Equal(new Abertura("/retomar", "memória"), Cia.Decidir(null, () => semMedida, agora));
 
         // o -Continuar retoma mesmo assim. De propósito, diferente do cia: não compacta ao abrir,
         // é o botão da aba
-        Assert.Equal(new Abertura("--resume abc", "retomada", ""), Cia.Decidir(Cia.ModoContinuar, false, () => grande, agora));
-        Assert.Equal(new Abertura("--resume abc", "retomada", ""), Cia.Decidir(Cia.ModoContinuar, true, () => deOntem, agora));
-        Assert.Equal(new Abertura("/retomar", "memória", ""), Cia.Decidir(Cia.ModoContinuar, false, () => null, agora));
+        Assert.Equal(new Abertura("--resume abc", "retomada"), Cia.Decidir(Cia.ModoContinuar, () => grande, agora));
+        Assert.Equal(new Abertura("--resume abc", "retomada"), Cia.Decidir(Cia.ModoContinuar, () => deOntem, agora));
+        Assert.Equal(new Abertura("/retomar", "memória"), Cia.Decidir(Cia.ModoContinuar, () => null, agora));
 
-        Assert.Equal(new Abertura("/delphi-writer", "writer", ""), Cia.Decidir(null, true, () => null));
-        Assert.Equal(new Abertura("/retomar", "memória", ""), Cia.Decidir(null, false, () => null));
-        Assert.Equal(new Abertura("/delphi-writer", "writer", ""), Cia.Decidir("-Novo", true, NaoProcura));
-        Assert.Equal(new Abertura("\"/pedido 6529\"", "writer", "6529"), Cia.Decidir("6529", true, NaoProcura));
-        Assert.Equal(new Abertura("/delphi-pr", "pr", ""), Cia.Decidir("-Pr", true, NaoProcura));
-        Assert.Equal(new Abertura("", "limpo", ""), Cia.Decidir("-Limpo", false, NaoProcura));
+        Assert.Equal(new Abertura("/retomar", "memória"), Cia.Decidir(null, () => null));
+        Assert.Equal(new Abertura("/retomar", "memória"), Cia.Decidir("-Novo", NaoProcura));
+        Assert.Equal(new Abertura("", "limpo"), Cia.Decidir("-Limpo", NaoProcura));
 
-        // o botão Notas: sessão nova na /gnotas, nas duas bases, sem retomar nada
-        Assert.Equal(new Abertura("/gnotas", "gnotas", ""), Cia.Decidir(Cia.ModoNotas, false, NaoProcura));
-        Assert.Equal(new Abertura("/gnotas", "gnotas", ""), Cia.Decidir(Cia.ModoNotas, true, NaoProcura));
+        // o botão Notas: sessão nova na /gnotas, sem retomar nada
+        Assert.Equal(new Abertura("/gnotas", "gnotas"), Cia.Decidir(Cia.ModoNotas, NaoProcura));
+
+        // no Linux a sessão nova é o claude sem nada, como no cia.zsh; no Windows, o /retomar
+        Assert.Equal("/retomar", Cia.SkillDoSistema(windows: true));
+        Assert.Null(Cia.SkillDoSistema(windows: false));
+        Assert.Equal(new Abertura("", "abriu"), Cia.Decidir(null, () => deOntem, agora, skill: null));
+        Assert.Equal(new Abertura("", "abriu"), Cia.Decidir("-Novo", NaoProcura, null, skill: null));
+        Assert.Equal(new Abertura("--resume abc", "retomada"), Cia.Decidir(null, () => pequena, agora, skill: null));
+        Assert.Equal(new Abertura("/gnotas", "gnotas"), Cia.Decidir(Cia.ModoNotas, NaoProcura, null, skill: null));
     }
 
     /// <summary>
@@ -952,11 +954,11 @@ public class CiaTests : IDisposable
         Assert.Null(Cia.ModoDoEnter(null, subida, null));
 
         // e o modo que sai daqui é o --resume dela, de qualquer tamanho
-        Assert.Equal(new Abertura("--resume aaaa-1111", "retomada", ""),
-            Cia.Decidir(Cia.ModoDoEnter(usada, subida, null), true, () => throw new InvalidOperationException()));
-        Assert.Equal("aaaa-1111", new Abertura("--resume aaaa-1111", "retomada", "").Retomada);
-        Assert.Null(new Abertura("/retomar", "memória", "").Retomada);
-        Assert.Null(new Abertura("", "limpo", "").Retomada);
+        Assert.Equal(new Abertura("--resume aaaa-1111", "retomada"),
+            Cia.Decidir(Cia.ModoDoEnter(usada, subida, null), () => throw new InvalidOperationException()));
+        Assert.Equal("aaaa-1111", new Abertura("--resume aaaa-1111", "retomada").Retomada);
+        Assert.Null(new Abertura("/retomar", "memória").Retomada);
+        Assert.Null(new Abertura("", "limpo").Retomada);
     }
 
     [SoNoWindows]
@@ -977,24 +979,24 @@ public class CiaTests : IDisposable
     {
         var arquivo = Path.Combine(_raiz, "estado.json");
         var antigos = string.Join(",\n", Enumerable.Range(1, 8).Select(i =>
-            $$"""{ "caminho": "D:\\Projetos\\DBISAM\\M{{i}}", "nome": "M{{i}}", "quando": "", "pedido": "", "modo": "writer" }"""));
+            $$"""{ "caminho": "D:\\Projetos\\DBISAM\\M{{i}}", "nome": "M{{i}}", "quando": "", "modo": "memória" }"""));
         File.WriteAllText(arquivo, $$"""
             {
               "favoritos": [ "D:\\Projetos\\DBISAM\\Financeiro" ],
               "recentes": [
-                { "nome": "Financeiro", "quando": "", "pedido": "", "modo": "writer" },
-                { "caminho": "d:\\projetos\\dbisam\\FINANCEIRO", "nome": "Financeiro", "quando": "", "pedido": "", "modo": "pr" },
+                { "nome": "Financeiro", "quando": "", "modo": "memória" },
+                { "caminho": "d:\\projetos\\dbisam\\FINANCEIRO", "nome": "Financeiro", "quando": "", "modo": "limpo" },
                 {{antigos}}
               ],
               "sessoes": { "Financeiro": "abc" }
             }
             """);
 
-        Cia.RegistrarRecente(arquivo, @"D:\Projetos\DBISAM\Financeiro", "6529", "writer", new DateTime(2026, 10, 27, 15, 30, 0));
+        Cia.RegistrarRecente(arquivo, @"D:\Projetos\DBISAM\Financeiro", "memória", new DateTime(2026, 10, 27, 15, 30, 0));
 
         var estado = Cia.LerEstado(arquivo)!;
         Assert.Equal(8, estado.Recentes.Count);
-        Assert.Equal(new Recente(@"D:\Projetos\DBISAM\Financeiro", new DateTime(2026, 10, 27, 15, 30, 0), "6529", "writer"),
+        Assert.Equal(new Recente(@"D:\Projetos\DBISAM\Financeiro", new DateTime(2026, 10, 27, 15, 30, 0), "memória"),
             estado.Recentes[0]);
         Assert.Equal(new[] { "M1", "M2", "M3", "M4", "M5", "M6", "M7" },
             estado.Recentes.Skip(1).Select(r => Path.GetFileName(r.Referencia)));
@@ -1232,8 +1234,8 @@ public class SessoesTests : IDisposable
         Assert.Equal("Ontem", SessoesDoClaude.Dia(new DateTime(2026, 10, 27, 23, 0, 0), agora));
         Assert.Equal("Esta semana", SessoesDoClaude.Dia(new DateTime(2026, 10, 22, 8, 0, 0), agora));
         Assert.Equal("Mais antigas", SessoesDoClaude.Dia(new DateTime(2026, 10, 21, 8, 0, 0), agora));
-        Assert.Equal(new Abertura("--resume 8a73b8c7-ba5f", "retomada", ""),
-            Cia.Decidir(Cia.ModoConversa + "8a73b8c7-ba5f", true, () => throw new InvalidOperationException()));
+        Assert.Equal(new Abertura("--resume 8a73b8c7-ba5f", "retomada"),
+            Cia.Decidir(Cia.ModoConversa + "8a73b8c7-ba5f", () => throw new InvalidOperationException()));
     }
 }
 
@@ -1271,8 +1273,8 @@ public class JanelaTests : IDisposable
             Directory.CreateDirectory(pasta);
             File.WriteAllText(Path.Combine(pasta, arquivo), "");
         }
-        Projeto(Financeiro, "Financeiro.dpr");
-        Projeto(Notas, "Notas.dproj");
+        Projeto(Financeiro, "Financeiro.sln");
+        Projeto(Notas, "Notas.csproj");
         Projeto(PastaDoGTerm, "GTerm.sln");
         File.WriteAllText(Path.Combine(Notas, "CLAUDE.md"), "");
 
@@ -1281,7 +1283,7 @@ public class JanelaTests : IDisposable
             {
               "favoritos": [ {{Json(Financeiro)}} ],
               "recentes": [
-                { "caminho": {{Json(Notas)}}, "nome": "Notas", "quando": "{{DateTime.Now.AddMinutes(-20):s}}", "pedido": "6529", "modo": "writer" }
+                { "caminho": {{Json(Notas)}}, "nome": "Notas", "quando": "{{DateTime.Now.AddMinutes(-20):s}}", "modo": "memória" }
               ],
               "sessoes": { "Financeiro": "abc" }
             }
@@ -1382,7 +1384,7 @@ public class JanelaTests : IDisposable
         for (var i = 1; i <= 10; i++)
         {
             Directory.CreateDirectory(Path.Combine(Bmsoft, "Modulo" + i));
-            File.WriteAllText(Path.Combine(Bmsoft, "Modulo" + i, "Modulo.dpr"), "");
+            File.WriteAllText(Path.Combine(Bmsoft, "Modulo" + i, "Modulo.sln"), "");
         }
         var janela = new MainWindow();
         var vm = (MainViewModel)janela.DataContext!;
@@ -1438,18 +1440,16 @@ public class JanelaTests : IDisposable
             Assert.Null(vm.Aviso);
             Assert.False(vm.HaTerminalRodando);
             Assert.Empty(vm.Sessoes);
-            Assert.True(financeiro.EhDaBmsoft);
-            Assert.False(Projeto(vm, "GTerm").EhDaBmsoft);
             Assert.Equal(Cia.Icone("csharp").Glifo, Projeto(vm, "GTerm").Icone);
 
             // sem sessão do Claude nesta pasta: o botão diz o que o cia vai fazer
             Assert.True(await Esperar(() => financeiro.SessaoLida));
             Assert.Equal("Abrir o Claude", financeiro.RotuloDeAbrir);
-            Assert.Contains("/delphi-writer", financeiro.TextoDaSessao);
+            Assert.Contains("/retomar", financeiro.TextoDaSessao);
 
             // e o quadro do cia: sem git, sem CLAUDE.md, nunca aberto
             Assert.True(await Esperar(() => financeiro.GitLido));
-            Assert.Equal("Delphi", financeiro.Tipo);
+            Assert.Equal("C# / .NET", financeiro.Tipo);
             Dispatcher.UIThread.RunJobs();
             var quadro = Quadro(janela);
             Assert.Contains("sem git", quadro);
@@ -1461,12 +1461,12 @@ public class JanelaTests : IDisposable
 
             // o tipo é relido com o quadro: a pasta que nasce vazia e ganha o projeto depois
             var mudou = Projeto(vm, "GTerm");
-            var dpr = Path.Combine(PastaDoGTerm, "GTerm.dpr");
-            File.WriteAllText(dpr, "");
+            var sln = Path.Combine(PastaDoGTerm, "GTerm.sln");
+            File.Delete(sln);
             await vm.CarregarQuadroAsync(mudou);
-            Assert.Equal(Cia.Icone("delphi").Glifo, mudou.Icone);
-            Assert.Equal("Delphi", mudou.Tipo);
-            File.Delete(dpr);
+            Assert.Equal(Cia.Icone("pasta").Glifo, mudou.Icone);
+            Assert.Equal("pasta", mudou.Tipo);
+            File.WriteAllText(sln, "");
             await vm.CarregarQuadroAsync(mudou);
             Assert.Equal(Cia.Icone("csharp").Glifo, mudou.Icone);
 
@@ -1484,7 +1484,7 @@ public class JanelaTests : IDisposable
             List<Button> Pilulas() => janela.GetVisualDescendants().OfType<Button>()
                 .Where(b => b.IsEffectivelyVisible && (b.Classes.Contains("pilula") || b.Classes.Contains("aba")))
                 .ToList();
-            Assert.Equal(9, Pilulas().Count(b => b.Classes.Contains("pilula"))); // com as do Consumo e dos Agentes, no canto
+            Assert.Equal(7, Pilulas().Count(b => b.Classes.Contains("pilula"))); // com as do Consumo e dos Agentes, no canto
             var projetos = Pilulas().Single(b => b.Command == vm.VerProjetosCommand);
             var sessoes = Pilulas().Single(b => b.Command == vm.VerSessoesCommand);
             Assert.DoesNotContain("apagada", projetos.Classes);
@@ -1498,11 +1498,11 @@ public class JanelaTests : IDisposable
             Assert.Equal(Esquerda(linhaDaPesquisa) + linhaDaPesquisa.Bounds.Width, Esquerda(sessoes) + sessoes.Bounds.Width, 1);
             Foto(janela, "arvore.png");
 
-            // o recente mostra quando e o pedido; a base aberta mostra os projetos dela
+            // o recente mostra quando foi aberto; a base aberta mostra os projetos dela
             vm.Linhas.OfType<GrupoDaArvore>().Single(g => g.Titulo == "Recentes").AlternarCommand.Execute(null);
             vm.Linhas.OfType<GrupoDaArvore>().Single(g => g.Titulo == "DBISAM").AlternarCommand.Execute(null);
             Assert.Equal(new[] { "Notas" }, Nomes(vm, MainViewModel.GrupoRecentes));
-            Assert.Equal("há 20 min #6529", vm.Linhas.OfType<LinhaDoProjeto>().Single(l => l.Grupo == MainViewModel.GrupoRecentes).Extra);
+            Assert.Equal("há 20 min", vm.Linhas.OfType<LinhaDoProjeto>().Single(l => l.Grupo == MainViewModel.GrupoRecentes).Extra);
             Assert.Equal(new[] { "Financeiro", "Notas" }, Nomes(vm, "base:" + Bmsoft));
             Assert.Equal(new[] { "base:" + Particular }, WorkspaceStore.Load().Recolhidos);
             Dispatcher.UIThread.RunJobs();
@@ -1558,9 +1558,9 @@ public class JanelaTests : IDisposable
             // o Claude sobe direto, sem shell, com o que o cia escolheria (sem sessão: a skill),
             // e o projeto vai para a frente dos recentes do cia
             var sessao = Assert.Single(vm.Sessoes);
-            Assert.True(await Esperar(() => Tela(sessao).Contains("/delphi-writer")), Tela(sessao));
+            Assert.True(await Esperar(() => Tela(sessao).Contains("/retomar")), Tela(sessao));
             Assert.DoesNotContain("echo", Tela(sessao)); // nada foi digitado num shell
-            Assert.Equal(new Recente(Financeiro, null, "", "writer"),
+            Assert.Equal(new Recente(Financeiro, null, "memória"),
                 Cia.LerEstado(Estado)!.Recentes[0] with { Quando = null });
             Assert.True(await Esperar(() => Nomes(vm, MainViewModel.GrupoRecentes).FirstOrDefault() == "Financeiro"),
                 "o recente gravado não chegou à árvore");
@@ -1596,18 +1596,18 @@ public class JanelaTests : IDisposable
 
             // aberto não lê o quadro, mas escolher relê o tipo: o Claude aberto na pasta é quem
             // cria o projeto nela
-            var dprDoFinanceiro = Path.Combine(Financeiro, "Financeiro.dpr");
-            File.Delete(dprDoFinanceiro);
+            var slnDoFinanceiro = Path.Combine(Financeiro, "Financeiro.sln");
+            File.Delete(slnDoFinanceiro);
             vm.Selecionado = gterm;
             vm.Selecionado = financeiro;
             Assert.Equal(Cia.Icone("pasta").Glifo, financeiro.Icone);
-            File.WriteAllText(dprDoFinanceiro, "");
+            File.WriteAllText(slnDoFinanceiro, "");
             vm.Selecionado = gterm;
             vm.Selecionado = financeiro;
-            Assert.Equal(Cia.Icone("delphi").Glifo, financeiro.Icone);
-            Assert.Equal("Delphi", financeiro.Tipo);
+            Assert.Equal(Cia.Icone("csharp").Glifo, financeiro.Icone);
+            Assert.Equal("C# / .NET", financeiro.Tipo);
 
-            // o quadro do cia num projeto com CLAUDE.md, aberto pelo cia há pouco, num pedido.
+            // o quadro do cia num projeto com CLAUDE.md, aberto pelo cia há pouco.
             // O git e a sessão vêm postos à mão: a sessão estaria na conta do Claude de verdade
             var notas = Projeto(vm, "Notas");
             vm.Selecionado = notas;
@@ -1624,7 +1624,7 @@ public class JanelaTests : IDisposable
                      {
                          "develop", "↑1", "3 arquivos alterados", "último commit ontem", "Merge pull request #1 from bmsoft",
                          "sim", "sessão ontem", "748 KB", "Contagem de MensagemInicial.ini por grupo",
-                         " · pedido 6529 (writer)",
+                         " (memória)",
                      })
                 Assert.Contains(texto, quadro);
             Assert.Contains(quadro, t => t?.StartsWith("aberto há 2") == true); // os 20 min do Montar, e o que o teste levou
@@ -1634,7 +1634,7 @@ public class JanelaTests : IDisposable
             // texto diz por quê, e o Continuar aparece
             Assert.Equal("Abrir o Claude", notas.RotuloDeAbrir);
             Assert.Equal("A última sessão não é de hoje e não teve o contexto medido: abre uma sessão nova " +
-                         "na /delphi-writer. Ela fica guardada.", notas.TextoDaSessao);
+                         "no /retomar, com a memória do projeto. Ela fica guardada.", notas.TextoDaSessao);
             Assert.True(notas.PodeContinuar);
 
             // o menu da linha acompanha o quadro: o Continuar só com uma sessão que o Abrir não retoma
@@ -1675,8 +1675,8 @@ public class JanelaTests : IDisposable
 
             // grande, de hoje: o motivo é o tamanho
             notas.UltimaSessao = notas.UltimaSessao! with { Contexto = 480_000 };
-            Assert.Equal("A última sessão tem 480 mil tokens de contexto: abre uma sessão nova na /delphi-writer. " +
-                         "Ela fica guardada.", notas.TextoDaSessao);
+            Assert.Equal("A última sessão tem 480 mil tokens de contexto: abre uma sessão nova no /retomar, " +
+                         "com a memória do projeto. Ela fica guardada.", notas.TextoDaSessao);
             Dispatcher.UIThread.RunJobs();
             Assert.Contains("Continuar a última", janela.GetVisualDescendants().OfType<TextBlock>()
                 .Where(t => t.IsEffectivelyVisible).Select(t => t.Text));
@@ -1909,7 +1909,7 @@ public class JanelaTests : IDisposable
         var tools = Path.Combine(Bmsoft, "Tools");
         var fixRec = Path.Combine(tools, "FixRec");
         Directory.CreateDirectory(Path.Combine(fixRec, "Win32"));
-        File.WriteAllText(Path.Combine(fixRec, "FixRec.dpr"), "");
+        File.WriteAllText(Path.Combine(fixRec, "FixRec.sln"), "");
         Directory.CreateDirectory(Path.Combine(tools, "Velhos", "Bina"));
 
         var janela = new MainWindow();
@@ -1948,7 +1948,7 @@ public class JanelaTests : IDisposable
             Assert.True(X(Seta("Tools")) + Seta("Tools").Bounds.Width <= X(Icone("Tools")));
             Assert.True(X(Seta("Tools")) > X(janela.FindControl<ListBox>("Lista")!));
 
-            // a seta abre: o que está dentro vem embaixo, um nível adiante. O FixRec (Delphi, com
+            // a seta abre: o que está dentro vem embaixo, um nível adiante. O FixRec (C#, com
             // o Win32 dentro) não abre; a pasta Velhos abre
             Clicar(Seta("Tools"));
             Assert.Equal(new[] { "Financeiro", "Notas", "Tools", "FixRec", "Velhos" }, Nomes(vm, base_));
@@ -1978,10 +1978,8 @@ public class JanelaTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new[] { "Financeiro", "Notas", "Tools", "FixRec", "Velhos" }, Nomes(vm, base_));
 
-            // o de dentro é projeto da base: na DBISAM o Claude abre na /delphi-writer, como o cia
-            // decide pelo caminho, e ele vira favorito
+            // o de dentro é projeto da base, e vira favorito
             var projeto = Projeto(vm, "FixRec");
-            Assert.True(projeto.EhDaBmsoft);
             projeto.FavoritarCommand.Execute(null);
             Assert.Equal(new[] { "Financeiro", "FixRec" }, Nomes(vm, MainViewModel.GrupoFavoritos));
             Assert.Equal(new[] { Financeiro, fixRec }, Cia.LerEstado(Estado)!.Favoritos);
@@ -2289,7 +2287,7 @@ public class JanelaTests : IDisposable
             await p.IniciarCommand.ExecuteAsync(null);
             var antes = p.Sessao!;
             antes.Medir(160, 30); // sem janela não há tela para medir; os próximos herdam esta medida
-            Assert.True(await Esperar(() => Tela(antes).Contains("/delphi-writer")), Tela(antes));
+            Assert.True(await Esperar(() => Tela(antes).Contains("/retomar")), Tela(antes));
             Assert.Equal(0, dialogos.Perguntas); // abrir num projeto parado não pergunta nada
 
             dialogos.Resposta = false;
@@ -2297,32 +2295,27 @@ public class JanelaTests : IDisposable
             Assert.Same(antes, p.Sessao);
             Assert.Equal(1, dialogos.Perguntas);
 
-            dialogos.Resposta = true;
-            dialogos.Texto = "12a"; // pedido vai para a linha de comando: só número
-            await p.PedidoCommand.ExecuteAsync(null);
-            Assert.Same(antes, p.Sessao);
-            Assert.Contains("inválido", vm.Aviso);
-
             // o de antes recebe o /exit; como o echo não sai por ele, é encerrado no fim do prazo
-            dialogos.Texto = "4321";
-            await p.PedidoCommand.ExecuteAsync(null);
+            dialogos.Resposta = true;
+            await p.SemSkillCommand.ExecuteAsync(null);
             Assert.Contains("/exit", Tela(antes));
-            var pedido = p.Sessao!;
-            Assert.NotSame(antes, pedido);
+            var limpo = p.Sessao!;
+            Assert.NotSame(antes, limpo);
             Assert.True(p.Vivo);
             Assert.Null(vm.Aviso);
-            Assert.True(await Esperar(() => Tela(pedido).Contains("/pedido 4321")), Tela(pedido));
-            Assert.Equal("4321", Cia.LerEstado(Estado)!.Recentes[0].Pedido);
+            Assert.True(await Esperar(() => Tela(limpo).Contains(DeTeste.Prompt)), Tela(limpo));
+            Assert.DoesNotContain("/retomar", Tela(limpo));
+            Assert.Equal("limpo", Cia.LerEstado(Estado)!.Recentes[0].Modo);
 
-            // o Claude saiu: o terminal avisa, e o Enter abre de novo retomando, sem o pedido
-            pedido.Modelo.Send("exit\r");
-            Assert.True(await Esperar(() => pedido.Encerrada), "o processo não terminou");
+            // o Claude saiu: o terminal avisa, e o Enter abre de novo como o cia, sem repetir o modo
+            limpo.Modelo.Send("exit\r");
+            Assert.True(await Esperar(() => limpo.Encerrada), "o processo não terminou");
             Assert.False(p.Vivo);
-            Assert.Contains("Claude encerrado — Enter retoma a sessão", Tela(pedido));
-            pedido.Modelo.Send("\r");
-            Assert.True(await Esperar(() => !pedido.Encerrada && Tela(pedido).Contains("/delphi-writer")), Tela(pedido));
-            Assert.Same(pedido, p.Sessao);
-            Assert.Equal("", Cia.LerEstado(Estado)!.Recentes[0].Pedido);
+            Assert.Contains("Claude encerrado — Enter retoma a sessão", Tela(limpo));
+            limpo.Modelo.Send("\r");
+            Assert.True(await Esperar(() => !limpo.Encerrada && Tela(limpo).Contains("/retomar")), Tela(limpo));
+            Assert.Same(limpo, p.Sessao);
+            Assert.Equal("memória", Cia.LerEstado(Estado)!.Recentes[0].Modo);
         }
         finally
         {
@@ -2359,7 +2352,7 @@ public class JanelaTests : IDisposable
             }
 
             await SairEDarEnter();
-            Assert.True(await Esperar(() => !sessao.Encerrada && Tela(sessao).Contains("/delphi-writer")), Tela(sessao));
+            Assert.True(await Esperar(() => !sessao.Encerrada && Tela(sessao).Contains("/retomar")), Tela(sessao));
             Assert.DoesNotContain("--resume", Tela(sessao));
 
             // a conversa feita neste terminal, já com 300 mil tokens: o cia não a retomaria
@@ -2677,8 +2670,8 @@ public class JanelaTests : IDisposable
             Assert.Equal(new[] { false, true }, vm.Abertos.Select(p => p.AVista));
 
             var oculta = notas.Sessao!;
-            Assert.True(await Esperar(() => Tela(oculta).Contains("/delphi-writer")), "o Claude do projeto que não está à vista não subiu");
-            Assert.True(await Esperar(() => Tela(financeiro.Sessao!).Contains("/delphi-writer")), "o Claude do projeto à vista não subiu");
+            Assert.True(await Esperar(() => Tela(oculta).Contains("/retomar")), "o Claude do projeto que não está à vista não subiu");
+            Assert.True(await Esperar(() => Tela(financeiro.Sessao!).Contains("/retomar")), "o Claude do projeto à vista não subiu");
             Assert.Equal(financeiro.Sessao!.Modelo.Terminal.Cols, oculta.Modelo.Terminal.Cols);
 
             // embaixo das abas, os botões da aba da frente: no lugar do menu dela
@@ -2688,7 +2681,7 @@ public class JanelaTests : IDisposable
             Assert.True(barra.IsVisible);
             Assert.Same(financeiro, vm.AbaAtiva);
             Assert.Same(financeiro.EncerrarCommand, Botao("Encerrar o Claude").Command);
-            Assert.Same(financeiro.PedidoCommand, Botao("Pedido…").Command);
+            Assert.Same(financeiro.SessaoNovaCommand, Botao("Sessão nova").Command);
             Assert.Null(janela.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("aba")).ContextMenu);
 
             // o Claude termina a resposta no projeto que ninguém está olhando: o que o hook
@@ -2831,7 +2824,6 @@ public class JanelaTests : IDisposable
         public bool Resposta;
         public int Perguntas;
         public string? Pergunta;
-        public string? Texto;
         public Preferencias? PreferenciasNovas;
 
         public Task<bool> ConfirmAsync(string title, string message)
@@ -2840,8 +2832,6 @@ public class JanelaTests : IDisposable
             Pergunta = message;
             return Task.FromResult(Resposta);
         }
-
-        public Task<string?> PromptAsync(string title, string label) => Task.FromResult(Texto);
 
         public Task<Preferencias?> PreferenciasAsync(Preferencias atuais, IReadOnlyList<string> contas) =>
             Task.FromResult(PreferenciasNovas);
@@ -2984,7 +2974,7 @@ public class JanelaTests : IDisposable
         {
             var pasta = Path.Combine(Bmsoft, $"Modulo{i:00}");
             Directory.CreateDirectory(pasta);
-            File.WriteAllText(Path.Combine(pasta, "Modulo.dpr"), "");
+            File.WriteAllText(Path.Combine(pasta, "Modulo.sln"), "");
         }
         var janela = new MainWindow();
         var vm = (MainViewModel)janela.DataContext!;
@@ -5240,7 +5230,7 @@ public class JanelaTests : IDisposable
             var doProjeto = janela.MenuDe(favorito);
             TodosComIcone(doProjeto);
             Assert.Contains("verde", Icone(doProjeto, "Abrir o Claude").Classes);
-            Assert.Contains("amarelo", Icone(doProjeto, "Pedido do Mantis…").Classes);
+            Assert.Contains("azul", Icone(doProjeto, "Sessão nova").Classes);
             Assert.Equal(favorito.Projeto.GlifoDoFavorito, Icone(doProjeto, "Tirar dos favoritos").Text);
 
             TodosComIcone(janela.MenuDe(Titulo(vm, "Fiscal")));
@@ -5309,18 +5299,16 @@ public class JanelaTests : IDisposable
 
             var linha = vm.Linhas.OfType<LinhaDoProjeto>().First(l => l.Grupo == MainViewModel.GrupoFavoritos);
             var menu = Rotulos(janela.MenuDe(linha));
-            Assert.Contains("Pedido do Mantis…", menu);
+            Assert.Contains("Sessão nova", menu);
             Assert.Contains("Mover para cima", menu);
             Assert.Contains("Tirar dos favoritos", menu);
             Assert.Contains("Ocultar da árvore", menu);
             Assert.DoesNotContain("Encerrar o Claude", menu);
 
-            // o projeto da Private não tem pedido, e a base dos outros não é destino
+            // a base dos outros não é destino
             var gterm = Projeto(vm, "GTerm");
             vm.MoverProjeto(gterm, fiscal);
             var noGrupo = vm.Linhas.OfType<LinhaDoProjeto>().Single(l => l.Projeto == gterm);
-            var dele = janela.MenuDe(noGrupo);
-            Assert.DoesNotContain("Pedido do Mantis…", Rotulos(dele));
             var destinos = vm.DestinosDe(noGrupo).Select(d => d.Grupo.Nome).ToArray();
             Assert.Equal(new[] { "Private" }, destinos); // Fiscal é onde ele já está
 

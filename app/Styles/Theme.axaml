@@ -98,9 +98,9 @@
          azul       sessão nova, Claude sem conversa, editar, preferências
          verde      retomar, abrir o Claude, instalar
          verdeAgua  compactar
-         roxo       Sessões, pull request
+         roxo       Sessões
          laranja    Projetos, code review, corrigir
-         amarelo    pedido, grupos, favoritar
+         amarelo    Notas, grupos, favoritar
          vermelho   encerrar o Claude, excluir, remover
          cinza      sem skill, cor, Painel, Terminal, cancelar, fechar (é o botão sem classe)
        Tamanhos: o comum (28), "pilula" (24: a do GTerm desde sempre, e o cabeçalho do cartão do terminal, com

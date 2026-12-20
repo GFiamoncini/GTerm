@@ -10,8 +10,6 @@ public static class Glifos
     // abrir e encerrar o Claude, como as pílulas
     public const string Retomar = "";
     public const string SessaoNova = "";
-    public const string Pedido = "";
-    public const string PullRequest = "";
     public const string SemSkill = "";
     public const string Encerrar = "";
 

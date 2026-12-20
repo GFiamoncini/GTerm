@@ -204,7 +204,7 @@ public partial class MainWindow : Window, IDialogService
         botaoDaCor.Flyout = painelDaCor;
 
         // os botões do cabeçalho do terminal perdem o nome quando não cabem. Outra aba à frente
-        // tem outros botões (o Pedido e o Pull request são só da BMSoft): mede de novo com os nomes
+        // pode ter outros botões (as Notas só aparecem com nota): mede de novo com os nomes
         var faixa = this.FindControl<Border>("BarraDaAba")!;
         faixa.LayoutUpdated += (_, _) => CaberBotoes();
         _vm.PropertyChanged += (_, e) =>
@@ -412,11 +412,6 @@ public partial class MainWindow : Window, IDialogService
                     if (!p.SessaoLida) _ = _vm.LerSessaoAsync(p);
                 }
                 Comando("Sessão nova", Glifos.SessaoNova, "azul", p.SessaoNovaCommand);
-                if (p.EhDaBmsoft)
-                {
-                    Comando("Pedido do Mantis…", Glifos.Pedido, "amarelo", p.PedidoCommand);
-                    Comando("Pull request", Glifos.PullRequest, "roxo", p.PullRequestCommand);
-                }
                 if (_vm.ArquivoDaNota(p) is not null)
                     Comando("O que falta no GNotas", Glifos.Notas, "amarelo", p.NotasCommand);
                 Comando("Sem skill", Glifos.SemSkill, "cinza", p.SemSkillCommand);
@@ -536,9 +531,6 @@ public partial class MainWindow : Window, IDialogService
 
     public async Task<bool> ConfirmAsync(string title, string message) =>
         await new ConfirmWindow(title, message).ShowDialog<bool>(this);
-
-    public async Task<string?> PromptAsync(string title, string label) =>
-        await new PromptWindow(title, label).ShowDialog<string?>(this);
 
     public async Task<Preferencias?> PreferenciasAsync(Preferencias atuais, IReadOnlyList<string> contas) =>
         await new ConfiguracoesWindow(atuais, contas, DataContext as MainViewModel).ShowDialog<Preferencias?>(this);

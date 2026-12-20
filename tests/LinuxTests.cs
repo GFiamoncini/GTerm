@@ -373,7 +373,8 @@ public class LinuxTests
                 }
                 """);
 
-            Cia.RegistrarRecente(arquivo, "/mnt/x/DBISAM/Financeiro", "", "abriu", new DateTime(2026, 11, 24, 10, 0, 0));
+            Cia.RegistrarRecente(arquivo, "/mnt/x/DBISAM/Financeiro", "abriu", new DateTime(2026, 11, 24, 10, 0, 0));
+            Assert.DoesNotContain("pedido", File.ReadAllText(arquivo)); // como o registrar do cia-dash.py
 
             var estado = Cia.LerEstado(arquivo)!;
             Assert.Equal(new[] { "/mnt/x/DBISAM/Financeiro", "/mnt/x/dbisam/FINANCEIRO" },

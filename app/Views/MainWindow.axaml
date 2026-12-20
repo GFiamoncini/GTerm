@@ -793,20 +793,6 @@
                   <TextBlock Text="Sessão nova" />
                 </StackPanel>
               </Button>
-              <Button Classes="pilula quieta amarelo" Command="{Binding PedidoCommand}" IsVisible="{Binding EhDaBmsoft}"
-                      ToolTip.Tip="Sessão nova no /pedido com o número do Mantis">
-                <StackPanel Classes="comIcone">
-                  <TextBlock Classes="glifo" Text="{x:Static c:Glifos.Pedido}" />
-                  <TextBlock Text="Pedido…" />
-                </StackPanel>
-              </Button>
-              <Button Classes="pilula quieta roxo" Command="{Binding PullRequestCommand}" IsVisible="{Binding EhDaBmsoft}"
-                      ToolTip.Tip="Sessão nova na /delphi-pr">
-                <StackPanel Classes="comIcone">
-                  <TextBlock Classes="glifo" Text="{x:Static c:Glifos.PullRequest}" />
-                  <TextBlock Text="Pull request" />
-                </StackPanel>
-              </Button>
               <Button Classes="pilula quieta amarelo" x:Name="NotasDaAba" Command="{Binding NotasCommand}" IsVisible="{Binding TemNota}"
                       ToolTip.Tip="{Binding DicaDasNotas}">
                 <StackPanel Classes="comIcone">
@@ -1034,22 +1020,6 @@
                 <StackPanel Classes="comIcone">
                   <TextBlock Classes="glifo" Text="{x:Static c:Glifos.SessaoNova}" />
                   <TextBlock Text="Sessão nova" />
-                </StackPanel>
-              </Button>
-              <Button Classes="pilula amarelo" Command="{Binding Selecionado.PedidoCommand}"
-                      IsVisible="{Binding Selecionado.EhDaBmsoft}"
-                      ToolTip.Tip="Sessão nova no /pedido com o número do Mantis">
-                <StackPanel Classes="comIcone">
-                  <TextBlock Classes="glifo" Text="{x:Static c:Glifos.Pedido}" />
-                  <TextBlock Text="Pedido…" />
-                </StackPanel>
-              </Button>
-              <Button Classes="pilula roxo" Command="{Binding Selecionado.PullRequestCommand}"
-                      IsVisible="{Binding Selecionado.EhDaBmsoft}"
-                      ToolTip.Tip="Sessão nova na /delphi-pr">
-                <StackPanel Classes="comIcone">
-                  <TextBlock Classes="glifo" Text="{x:Static c:Glifos.PullRequest}" />
-                  <TextBlock Text="Pull request" />
                 </StackPanel>
               </Button>
               <Button Classes="pilula amarelo" Command="{Binding Selecionado.NotasCommand}"

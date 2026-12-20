@@ -7,7 +7,7 @@ Orientações para trabalhar neste repositório.
 GTerm: o `cia` do usuário (o atalho do perfil que abre o Claude num projeto) com tela,
 vários terminais numa janela só (C# / .NET 10 + Avalonia), um por projeto. A árvore à
 esquerda é a lista do dashboard do cia (`C:\Users\GF\Scripts\cia\cia-dash.ps1`): Favoritos,
-Recentes e uma pasta por base (`D:\Projetos\DBISAM`, `D:\Projetos\Private`). Os projetos
+Recentes e uma pasta por base (no Linux, as do `CIA_BASES` do `cia.zsh`). Os projetos
 com o Claude aberto viram abas em cima do terminal, cada uma na cor do projeto. Divisão do
 usuário: GTerm para desenvolver, GTest para testar, GRepos para o git. O cia no terminal
 continua existindo; os dois dividem o mesmo `estado.json`.
@@ -107,9 +107,12 @@ e por isso confirma antes.
   `~\.local\bin`): `Cia.Decidir` repete o `Open-CIA` do perfil (`Modules\aliases.ps1`) —
   retomar a última sessão com conversa (`UltimaSessao`, o `Get-UltimaSessao` do cia-dash)
   **só se ela for de hoje e tiver contexto abaixo de 150 mil tokens** (`Cia.Retomavel`,
-  `$global:CiaRetomarTokens` no cia, desde 09/11/2026), senão abrir na skill do modo
-  (`/delphi-writer` na primeira base, `/retomar` nas outras, `/pedido N`, `/delphi-pr`,
-  nenhuma). O contexto é o uso da última resposta, lido do fim do .jsonl
+  `$global:CiaRetomarTokens` no cia, desde 09/11/2026), senão abrir uma sessão nova
+  (`Cia.SkillDaSessaoNova`: no Linux sem skill, como o `cia.zsh`; no Windows o `/retomar`), a
+  `/gnotas` ou sem skill. O que era de Delphi (a `/delphi-writer` na primeira base, o Pedido do
+  Mantis, o Pull request da `/delphi-pr` e o tipo Delphi na árvore) saiu em 20/12/2026, a
+  pedido: o usuário não programa em Delphi nesta máquina, só no Windows, com o GTerm do
+  GFBmsoft. Merge de lá que mexa nisso fica com o lado daqui. O contexto é o uso da última resposta, lido do fim do .jsonl
   (`Cia.ContextoDaSessao`, o `Get-ContextoDaSessao` do cia-dash); o tamanho do arquivo não
   serve, porque nunca diminui. O `-Continuar` (botão Continuar a última e o Retomar da barra
   da aba) retoma mesmo antiga ou grande. Motivo: cada
@@ -255,8 +258,8 @@ e por isso confirma antes.
   aqui e na árvore, é um anel (`Ellipse.estado`): vazado com o Claude parado no prompt,
   aberto e girando enquanto ele trabalha, cheio quando há o que ver (terminou, erro, espera
   por você). A aba não tem
-  menu: os botões dela (retomar, sessão nova, pedido, pull request, sem skill, compactar,
-  code review, cor, encerrar) ficam no cabeçalho do cartão do terminal, no tom da aba da
+  menu: os botões dela (retomar, sessão nova, notas, sem skill, compactar, code review, cor,
+  encerrar) ficam no cabeçalho do cartão do terminal, no tom da aba da
   frente, e trocam com ela (`MainViewModel.AbaAtiva`). Ali as pílulas são `quieta`: só o
   ícone na cor e o nome apagado, e a pílula inteira com o mouse em cima; nove acesas brigavam
   com o terminal. O Code review rodando continua aceso. Compactar digita o `/compact` no Claude

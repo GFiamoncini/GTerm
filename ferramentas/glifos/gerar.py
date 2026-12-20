@@ -60,7 +60,6 @@ GLIFOS = {
     0xE894: "dismiss_20_regular",               # Clear
     0xE896: "arrow_download_20_regular",        # Download
     0xE8A5: "document_20_regular",              # Document
-    0xE8AB: "arrow_swap_20_regular",            # Switch
     0xE8B7: "folder_20_regular",                # Folder
     0xE8BD: "chat_20_regular",                  # Message
     0xE8DE: "folder_arrow_right_20_regular",    # MoveToFolder
