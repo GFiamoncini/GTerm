@@ -1,3 +1,7 @@
+## 1.0.0.49 — 20/12/2026
+- **No Linux, o Claude abre como o cia daqui**: quando não retoma a sessão de hoje, abre uma sessão nova sem skill nenhuma. Antes ele abria na /delphi-writer, que não existe nesta máquina. No Windows, a sessão nova abre no /retomar em todos os projetos.
+- **Sem o que era de Delphi**: saíram os botões Pedido do Mantis e Pull request (no cabeçalho do terminal, no quadro do projeto e no menu do clique direito), o número do pedido nos recentes e o ícone de Delphi na árvore. As pastas com projeto Delphi aparecem como pasta comum, e a D:\Projetos\DBISAM deixa de ser uma base padrão no Windows.
+
 ## 1.0.0.48 — 20/12/2026
 - **Para quem está na 1.0.0.37**: esta versão traz o que está nas notas da 1.0.0.38 à 1.0.0.47, logo abaixo, que tinham saído só no endereço antigo do GTerm: o cartão Agentes, o segundo terminal ao lado, as pastas com projetos dentro na árvore, a pausa no limite da sessão do plano e no horário limite, e a fonte do terminal como no Windows Terminal. Ao abrir esta versão, os hooks do Claude Code são atualizados sozinhos.
 - **Para quem está na 1.0.0.47**: as atualizações passam a vir de github.com/GFiamoncini/GTerm, o GTerm-1.0.0.48.exe precisa do .NET 10 Desktop Runtime instalado (o standalone continua sem precisar de nada), e o GTerm também roda no Linux (veja a 1.0.0.37).
