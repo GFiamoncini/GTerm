@@ -33,13 +33,9 @@ O `Atualizador.Slug` aponta para cá. Quem tem a 1.0.0.36 ou anterior instalada 
 procura na GFBmsoft e precisa baixar a 1.0.0.37 uma vez, à mão; daí em diante as versões
 chegam pelo "Procurar atualização".
 
-Clone antigo, que ainda aponta para a GFBmsoft (o do Windows, por exemplo):
-`git remote set-url origin https://github.com/GFiamoncini/GTerm.git` e
-`git fetch --prune origin`. As tags antigas continuam no clone até serem apagadas com
-`git tag -d`.
-
 O GFBmsoft/GTerm continuou recebendo correções, feitas no Windows, com releases próprias:
-lá a 1.0.0.37 é outra, e a série foi até a 1.0.0.47 (18/12/2026). Elas vêm para cá por
+lá a 1.0.0.37 é outra, e a série foi até a 1.0.0.47 (18/12/2026). O GTerm do Windows fica
+lá (decisão do usuário, 20/12/2026): nada daqui mexe nele. As correções de lá vêm para cá por
 merge, sem remoto e sem as tags de lá: `git fetch --no-tags
 https://github.com/GFBmsoft/GTerm.git main` e `git merge FETCH_HEAD`. O que muda lá no
 ConPTY, nos caminhos e nos testes costuma pedir o par do Linux (`PtyPosix`, `Cia.Caminhos`
