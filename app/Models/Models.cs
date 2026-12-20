@@ -115,12 +115,19 @@ public sealed class Workspace
     /// <summary>Grupos da árvore recolhidos; null é o jeito do cia: Recentes e as bases fechados.</summary>
     public List<string>? Recolhidos { get; set; }
 
+    /// <summary>
+    /// Pastas sem tipo abertas na árvore, como no Explorer (nota do GNotas, 15/12/2026): o que
+    /// elas têm dentro aparece embaixo. O cia não sabe delas. Fechadas por padrão.
+    /// </summary>
+    public List<string> PastasAbertas { get; set; } = new();
+
     /// <summary>Fonte do terminal; vazia usa a lista padrão.</summary>
     public string Fonte { get; set; } = "";
+    /// <summary>Em pontos, como no Windows Terminal: o 12 dele é o 12 daqui (16 px na tela).</summary>
     public double TamanhoDaFonte { get; set; } = TamanhoPadrao;
 
     /// <summary>O tamanho de quem nunca mudou, e o que o Ctrl+0 traz de volta.</summary>
-    public const double TamanhoPadrao = 13;
+    public const double TamanhoPadrao = 10;
 
     /// <summary>
     /// Script de PowerShell do painel lateral (ex.: o ctop de consumo do Claude). Roda na
@@ -134,11 +141,29 @@ public sealed class Workspace
     /// </summary>
     public bool Consumo { get; set; }
 
+    /// <summary>O cartão dos agentes da conversa, ao lado do terminal, estava aberto. É da janela, como o do consumo.</summary>
+    public bool Agentes { get; set; }
+
+    /// <summary>
+    /// O segundo terminal ao lado do principal; falso, embaixo dele (nota do GNotas, 15/12/2026).
+    /// É da janela, como o cartão do consumo.
+    /// </summary>
+    public bool AuxiliarAoLado { get; set; }
+
+    /// <summary>A parte da área dos terminais que fica com o segundo: o lugar do divisor entre os dois.</summary>
+    public double ParteDoAuxiliar { get; set; } = 0.3;
+
     /// <summary>
     /// Piscar na barra de tarefas e contar no título quando um projeto que não está à vista
     /// termina ou fica esperando por você.
     /// </summary>
     public bool AvisarAtencao { get; set; } = true;
+
+    /// <summary>
+    /// O horário limite de cada dia, "17:45" (nota do GNotas, 08/12/2026): o Claude aberto antes
+    /// dele sabe dele, e o que trabalha quando ele chega é pausado. Vazio, sem limite.
+    /// </summary>
+    public string HorarioLimite { get; set; } = "";
 
     /// <summary>Quando a API do GitHub foi consultada pela última vez, e o que ela disse.</summary>
     public string UltimaChecagem { get; set; } = "";

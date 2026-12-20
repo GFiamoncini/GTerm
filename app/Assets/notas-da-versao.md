@@ -1,3 +1,38 @@
+## 1.0.0.47 — 18/12/2026
+- **Agentes, ao lado do terminal**: a pílula Agentes, ao lado da Consumo, abre um cartão com os agentes e subagentes que o Claude chamou na conversa, na ordem em que começaram. No topo fica o Claude, que brilha em laranja enquanto trabalha; embaixo, cada agente com o tipo na cor dele (Explore, Plan, o code review, os seus), o modelo, a descrição, a hora em que começou, quanto levou e quantos passos deu. O anel diz se ele está rodando, se terminou ou se parou, e, enquanto roda, o fio que o liga ao Claude anda e aparece a última ferramenta que ele usou. Com o projeto parado, o cartão mostra a última conversa dele. O cartão fica aberto ou fechado para todos os projetos, como o do consumo.
+
+## 1.0.0.46 — 16/12/2026
+- O terminal não fica mais parado no "Resume this session with" ao sair do Claude: em algumas sessões o Claude mostrava essa mensagem e não fechava, e o terminal ficava sem o aviso de encerrado e sem o Enter para retomar. Agora, se ele não fechar em 5 segundos depois de encerrar a sessão, o GTerm o encerra, e o terminal fica como numa saída normal: a conversa está gravada e o Enter a retoma. O `/clear` e o `/resume`, que trocam de sessão com o Claude aberto, não contam. Ao abrir esta versão, os hooks do Claude Code são atualizados sozinhos.
+
+## 1.0.0.45 — 15/12/2026
+- **A fonte do terminal como no Windows Terminal**: o tamanho passa a ser em pontos, como lá, e o 12 daqui fica igual ao 12 do Windows Terminal. Antes ele saía bem menor, e o prompt do oh-my-posh parecia sem negrito. O texto também passa a ser desenhado em tons de cinza, como no Windows Terminal, sem as franjas coloridas do ClearType. Como o número agora é em pontos, a fonte de quem já tinha um tamanho gravado fica maior: ajuste em Configurações → Terminal ou com Ctrl+- em cima do terminal (Ctrl+0 volta ao padrão, do tamanho de antes).
+
+## 1.0.0.44 — 15/12/2026
+- O terminal mostra certas as cores RGB com pouco vermelho e verde: o azul puro saía cinza, alguns azuis escuros saíam como outra cor da paleta, e um tom quase preto virava a cor padrão do texto. Vale para o texto e para o fundo, no prompt e nos programas que pintam com cores RGB.
+
+## 1.0.0.43 — 15/12/2026
+- O prompt do oh-my-posh sai como no Windows Terminal: o começo dele, que no tema paradox é um recorte escuro na faixa amarela, aparecia como um triângulo branco. O texto em vídeo inverso sem cor (a seleção do PowerShell, a barra do `less` e do `nano`) também passa a sair invertido, com o fundo na cor do texto.
+
+## 1.0.0.42 — 15/12/2026
+- **Pastas com projetos dentro abrem na árvore**: uma pasta sem tipo que tem outras pastas dentro (Tools, Testes64) ganha uma seta à esquerda do ícone e abre no lugar, como no Explorer. Clique na seta, ou use → para abrir e ← para fechar. O que está dentro é projeto como os outros: favorita, entra em grupo e abre o Claude. As pastas abertas continuam abertas ao reabrir o GTerm. O favorito de dentro de uma pasta só aparece no GTerm, não no cia do terminal.
+- **Segundo terminal ao lado ou embaixo**: a bolinha no cabeçalho do segundo terminal troca o lado em que ele fica, e o vão entre ele e o terminal do projeto arrasta para mudar o tamanho de cada um. O lado e o tamanho valem para todos os projetos e ficam guardados.
+- O Claude não espera mais o GTerm a cada ferramenta que usa: o aviso de que ele está trabalhando vai sem segurar o Claude. Ao abrir esta versão, os hooks do Claude Code são atualizados sozinhos.
+
+## 1.0.0.41 — 14/12/2026
+- O ícone do tipo também aparece na pasta de projeto que ganha o projeto com o Claude aberto nela (o Claude cria o .sln ou o .dproj na pasta vazia). Na 1.0.0.40 isso só valia com o projeto parado: com o Claude aberto, a pasta ficava com o ícone de pasta. Agora o tipo é conferido de novo sempre que você escolhe o projeto, aberto ou não.
+
+## 1.0.0.40 — 08/12/2026
+- Na árvore, a pasta de projeto criada vazia e que recebe o projeto depois (o .sln, o .dproj) passa a ganhar o ícone do tipo dela, como as outras. Antes ela ficava com o ícone de pasta até o GTerm ser reaberto. O tipo é conferido de novo quando você escolhe o projeto e quando a lista de projetos é relida.
+
+## 1.0.0.39 — 08/12/2026
+- **Horário limite**: em Configurações → Claude Code, escolha a hora de parar (17:45, por exemplo). O Claude aberto antes dela fica sabendo: antes de começar uma melhoria ou correção, ele estima se dá tempo e, se não der, faz até onde der, salva na memória o andamento (o que foi feito, o que falta e onde parou) e para. Quando o horário chega, o Claude que ainda estiver trabalhando é interrompido e recebe o pedido de salvar e parar. O que você mandar fazer depois do horário não é interrompido. Em branco, sem limite.
+
+## 1.0.0.38 — 03/12/2026
+- **Limite da sessão do plano**: quando a Sessão (5h) do plano chega a 86%, cada Claude que estiver trabalhando é interrompido e recebe o pedido de salvar na memória o andamento da tarefa (o que foi feito, o que falta e onde parou) e parar. Isso acontece uma vez por aba em cada janela de 5 horas: se você mandar continuar, ele não interrompe de novo. O Claude parado no prompt não é mexido, e o limite vale com o cartão Consumo aberto ou fechado.
+- A engrenagem das Configurações às vezes não respondia ao clique: com o mouse parado em cima, a dica abria por cima do próprio botão e ficava com o clique. Agora a dica da engrenagem e a do convite de versão nova abrem acima do botão.
+- Na árvore, a etiqueta com a contagem de cada grupo tem o mesmo tamanho com um algarismo ou com dois, e os nomes dos grupos começam todos no mesmo lugar.
+- **O cartão Consumo não fica mais parado depois de adiantar a data do Windows e voltar**: uma espera marcada com a data adiantada fazia o GTerm, o ctop e a dock esperarem até a data falsa chegar, sem atualizar os limites do plano. Agora espera de mais de duas horas é ignorada, porque nenhuma espera pedida de verdade passa disso, e uma leitura com data no futuro conta como velha.
+
 ## 1.0.0.37 — 29/11/2026
 - **O GTerm também roda no Linux** (no Fedora, com o GNOME): os projetos do cia do Linux na árvore, o Claude direto no terminal de cada projeto, os shells do sistema e os botões da janela no lado e na ordem do GNOME. Por enquanto não há download para o Linux: ele é compilado a partir do código.
 - **Agora em .NET 10**: o GTerm-1.0.0.37.exe precisa do .NET 10 Desktop Runtime instalado, porque o .NET 8 deixou de ter suporte em novembro. O GTerm-1.0.0.37-standalone.exe continua sem precisar de nada.

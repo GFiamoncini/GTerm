@@ -38,6 +38,15 @@ Clone antigo, que ainda aponta para a GFBmsoft (o do Windows, por exemplo):
 `git fetch --prune origin`. As tags antigas continuam no clone até serem apagadas com
 `git tag -d`.
 
+O GFBmsoft/GTerm continuou recebendo correções, feitas no Windows, com releases próprias:
+lá a 1.0.0.37 é outra, e a série foi até a 1.0.0.47 (18/12/2026). Elas vêm para cá por
+merge, sem remoto e sem as tags de lá: `git fetch --no-tags
+https://github.com/GFBmsoft/GTerm.git main` e `git merge FETCH_HEAD`. O que muda lá no
+ConPTY, nos caminhos e nos testes costuma pedir o par do Linux (`PtyPosix`, `Cia.Caminhos`
+e `Path.DirectorySeparatorChar`, `DeTeste`), e glifo novo, a linha no `gerar.py`. As notas
+das versões de lá entram como estão, acima da 1.0.0.37 daqui (o item da 37 de lá foi para a
+38, a primeira depois da nossa): por isso a próxima tag daqui passa da última de lá.
+
 ## Comandos
 
 ```bash
@@ -164,7 +173,8 @@ e por isso confirma antes.
   janela), normal e maximizada.
 - **Árvore** — achatada numa `ListBox` (`MainViewModel.Linhas`), minimalista:
   `GrupoDaArvore` (seta, a contagem numa etiqueta na cor do grupo, no lugar do ponto do
-  GTest, e o nome na mesma cor; o clique recolhe, e
+  GTest, da largura de dois algarismos para os nomes começarem juntos, e o nome na mesma
+  cor; o clique recolhe, e
   `Workspace.Recolhidos` lembra; null = como no cia, Recentes e as bases fechados) e
   `LinhaDoProjeto` (o mesmo projeto aparece em mais de um grupo; as linhas ficam num cache
   por grupo e pasta para a lista não perder a seleção). A estrela e o ▶ da linha só
@@ -179,6 +189,14 @@ e por isso confirma antes.
   uma rolagem a cada vez que a linha muda de lugar, com o lugar daquele instante, e soltar
   um projeto num subgrupo levava a lista até o fim e de volta. Quem rola é a janela, uma
   vez, quando a escolha muda.
+  Pasta sem tipo com subpastas (Tools, Testes64; nota do GNotas, 15/12/2026) abre como no
+  Explorer, só nas bases e nos grupos: seta no recuo à esquerda do ícone, → e ←. O que tem dentro
+  é projeto da mesma base (`Cia.Dentro`), lido ao abrir; `Workspace.PastasAbertas` lembra as
+  abertas. Com a de cima fechada, a de dentro só existe se for lembrada (favorita, recente, num
+  grupo, oculta, a última à vista: `LembradasDeDentro`). O cia lista só o primeiro nível, e o
+  usuário quis assim: o favorito de dentro não aparece no dashboard, os `[n]` dele divergem dos
+  daqui depois desse favorito, e favoritar pelo cia o apaga do arquivo. Duplo clique em botão da
+  linha não abre o Claude: o Avalonia não repassa o segundo clique ao botão, e a lista o recebia.
   Os favoritos são todos numerados, como o `[n]` do cia; Ctrl+1..9 vão aos nove primeiros, e o grupo só aparece com algum à vista. A ordem deles muda arrastando a linha nos
   Favoritos (a linha acompanha o mouse e a ordem só é gravada ao soltar), com Alt+↑/↓ ou
   pelo menu. O menu do clique direito é montado na hora (`MainWindow.MenuDe`), porque o
@@ -281,7 +299,13 @@ e por isso confirma antes.
   de fechar o terminal (`TerminalSessao.SairAsync`: Ctrl+C para largar o que estiver
   digitado ou rodando, o comando, e o Enter depois de uma pausa). Não saindo em
   `MainViewModel.PrazoDaSaida`, o processo é encerrado à força. Fechar a janela não passa
-  por isso: mata direto.
+  por isso: mata direto. Há sessões em que o Claude imprime o "Resume this session with" e o
+  processo não termina (nota do GNotas, 16/12/2026; a causa, dentro dele, não foi achada): o
+  terminal ficava parado nisso, sem o aviso nem o Enter. Por isso o hook SessionEnd só avisa o
+  `fim` na saída (filtro `logout|prompt_input_exit|other`; o `/clear` e o `/resume` também
+  encerram a sessão, com o Claude vivo), e o terminal do Claude que segue vivo 5 s depois dele,
+  sem aviso mais novo, é encerrado à força (`TerminalSessao.PrazoDepoisDoFim`). Um `claude -p`
+  rodado de dentro dele herda o arquivo de estado, e o fim dele contaria como o deste.
 - **Configurações** — a engrenagem do pé da árvore abre a `ConfiguracoesWindow` (`Dialogs.cs`),
   no padrão das do GNotas (a EV05 dele): as seções numa lista à esquerda (Terminal, Avisos,
   Claude Code, GNotas, Sobre) e a escolhida num cartão. O Salvar continua: os campos são
@@ -340,10 +364,35 @@ e por isso confirma antes.
   (`%LOCALAPPDATA%\claude-stats\limits-cache.json`), para os dois respeitarem a mesma conta:
   uma consulta a cada 2 minutos, 5 de espera depois de um 429. Com o cartão aberto e pouco
   lugar, os botões do cabeçalho do terminal ficam só com o ícone (`MainWindow.CaberBotoes`).
-- **Segundo terminal** — cada projeto pode ter um shell simples embaixo do principal, num
-  cartão próprio com a pasta no cabeçalho
+  **Limite da sessão** (nota do GNotas, 03/12/2026): com a Sessão (5h) do plano em 86% ou
+  mais, cada Claude que estiver trabalhando é interrompido (o Ctrl+C do Encerrar,
+  `TerminalSessao.InterromperAsync`) e recebe digitado o pedido de salvar na memória o
+  andamento e parar (`MainViewModel.PausarNoLimiteAsync`, a cada 30 s, com ou sem o cartão).
+  Uma vez por aba em cada janela de 5 horas: continuar depois é escolha do usuário. O parado
+  fica como está, e sem Claude trabalhando os limites nem são lidos.
+  **Horário limite** (nota do GNotas, 08/12/2026; Configurações → Claude Code,
+  `Workspace.HorarioLimite`): o Claude que sobe antes dele recebe no `--append-system-prompt`
+  o horário e a regra (estimar se a tarefa cabe; se não, fazer até onde der, salvar na memória
+  e parar), e na passagem do horário o que estiver trabalhando é interrompido como no limite
+  da sessão (`MainViewModel.PausarNoHorarioAsync`, a cada 2 s). Só na passagem: o Claude
+  aberto depois, ou mandado trabalhar depois, é escolha do usuário e fica como está.
+- **Agentes** (nota do GNotas, 18/12/2026) — a pílula "Agentes", ao lado da Consumo, abre o
+  cartão com os subagentes da conversa (`Workspace.Agentes`, da janela; `ViewModels/Agentes.cs`):
+  o Claude no topo, brilhando enquanto trabalha, e cada agente na ordem em que começou, com o
+  tipo na cor, o anel de estado, passos e a última ferramenta, ligados por um fio que anda
+  enquanto ele roda. `AgentesDoClaude` lê `subagents\agent-*.meta.json` (tipo, descrição,
+  modelo, `spawnDepth`; trocado no fim com `finished`, ou `stoppedByUser`; retomado, sem os
+  dois) e o `.jsonl` de forma incremental. O início é a primeira linha `user`: antes dela vêm
+  linhas copiadas da conversa, com o horário de lá. Parado: o meta, a linha
+  `[Request interrupted by user`, o Claude da conversa fechado ou 10 min sem escrever; o
+  `killed` da conversa principal não serve (fica lá depois de retomado). Não há fase nos
+  arquivos. A lista é atualizada no lugar, por id: refeita, as animações recomeçariam.
+- **Segundo terminal** — cada projeto pode ter um shell simples embaixo ou ao lado do
+  principal, num cartão próprio com a pasta no cabeçalho
   (`AuxiliarSessao`), sem o comando de abertura; só existe com o terminal do projeto
-  iniciado e é encerrado junto com ele. Abre e fecha na pílula "Terminal" do canto (acesa
+  iniciado e é encerrado junto com ele. A bolinha do cabeçalho dele troca o lado, e o divisor
+  no vão entre os dois arrasta (nota do GNotas, 15/12/2026): `Workspace.AuxiliarAoLado` e
+  `ParteDoAuxiliar`, da janela e não do projeto, montados em `MainWindow.ArrumarTerminais`. Abre e fecha na pílula "Terminal" do canto (acesa
   enquanto aberto); a do painel lateral, "Painel", é igual.
 - **No terminal, como no Windows Terminal** (vindos do omux) — arquivo solto cola o caminho,
   entre aspas se tiver espaço; colar (Ctrl+V ou arquivo) vai entre `ESC[200~` e `ESC[201~`
@@ -355,7 +404,12 @@ e por isso confirma antes.
   script) só aparece marcado no Explorer. O terminal entrega a linha pelo evento
   `LinkRequested` e o app decide. Ctrl+=, Ctrl+-, Ctrl+0 e Ctrl+roda em cima do terminal
   mudam a fonte (`MainViewModel.MudarFonte`): é o tamanho das Configurações, gravado, igual
-  em todos os terminais. Ctrl+Shift+- segue para o terminal (o Ctrl+_ do Claude).
+  em todos os terminais. Ctrl+Shift+- segue para o terminal (o Ctrl+_ do Claude). O tamanho é
+  em pontos, como no WT (o 12 de lá é o 12 daqui, 16 px: `TamanhoEmPixels`), e o texto sai em
+  tons de cinza, o padrão do WT (`TextRenderingMode.Antialias` na superfície do
+  `TerminalControl`): em pixels e com ClearType, o prompt do oh-my-posh ficava fino e com
+  franjas coloridas perto do WT (nota do GNotas, 15/12/2026). O WT ainda sai um pouco mais
+  escuro: o DirectWrite reforça o contraste, e o Avalonia não expõe isso.
 - **ViewModels** — CommunityToolkit.Mvvm. `MainViewModel` tem os projetos, a árvore, a
   seleção e as sessões abertas; `TerminalSessao` é o shell de um projeto, criado quando o
   usuário manda abrir (o ▶ da linha, Enter ou duplo clique na árvore, o botão do projeto
@@ -373,6 +427,13 @@ e por isso confirma antes.
   `explorer.exe app\bin\Debug\net10.0\GTerm.exe`.
 - `Program.Main` trata `--estado` antes de tocar no Avalonia: é chamado a cada evento do
   Claude e precisa sair em ~100 ms. Nada de inicialização antes desse `if`.
+- Os dois "rodando" (UserPromptSubmit e PostToolUse) são instalados com `"async": true`:
+  o Claude esperava cada PostToolUse, ~270 ms medidos nas sessões, quase tudo o shell que
+  ele abre (o exe sozinho leva ~100 ms). Um assíncrono atrasado pode chegar depois do aviso
+  seguinte; por isso o `Avisar` carimba com a hora em que o processo começou e não cobre
+  um aviso que começou depois (`PodeGravar`; carimbo do futuro, de relógio que voltou, não
+  segura). O `Desatualizado` compara evento, comando e async: instalação sem o async é
+  refeita ao abrir a versão publicada.
 - Os hooks apontam para o caminho do executável que os instalou. Uma versão publicada
   corrige isso sozinha ao abrir (`MainViewModel.CorrigirHooks`); build local não, para não
   tomar os hooks do GTerm instalado, e mostra "Corrigir" em Configurações → Claude Code.
@@ -443,6 +504,13 @@ e por isso confirma antes.
   pegava a cor dele). Botão que não é pílula (título de grupo, aba, amostra de cor) precisa
   do próprio `:pointerover`: o da pílula pinta o fundo com o contorno.
 - Comentário XML/XAML não pode conter dois hifens seguidos (quebra o build do Avalonia).
+- Dica (`ToolTip.Tip`) de botão no pé da janela abre em cima dele (`ToolTip.Placement`
+  `TopEdgeAlignedLeft`, `VerticalOffset` -6, como a engrenagem e o convite do rodapé): a padrão
+  do Avalonia abre no ponteiro, 20 px abaixo, e no pé da tela vira para cima sem desfazer os 20,
+  por cima do ponteiro. O clique ia para a dica, e a engrenagem "às vezes" não abria (03/12/2026).
+- Teste que confere pixel do `CaptureRenderedFrame` captura de novo até o quadro mostrar o que
+  foi feito: na suíte inteira ele às vezes devolve o quadro de antes (tirou a 1.0.0.43 da
+  esteira na primeira tag; `InversoComACorPadraoTrocaTextoEFundo`).
 - Teste que grava o workspace fica na classe `JanelaTests`: o xunit roda classes em
   paralelo e todas dividem a mesma pasta temporária.
 - Textos de interface em pt-br com acentuação correta.

@@ -46,6 +46,9 @@ public static class DeTeste
     /// <summary>O arquivo do aviso do hook, como o shell de teste escreve a variável.</summary>
     public static string ArquivoDeEstado => OperatingSystem.IsWindows() ? "%GTERM_ESTADO%" : "$GTERM_ESTADO";
 
+    /// <summary>Limpa a tela do shell de teste: o cls do cmd; no sh, a sequência que o clear mandaria.</summary>
+    public static string Limpar => OperatingSystem.IsWindows() ? "cls\r" : "printf '\\033[H\\033[2J'\r";
+
     public static string Claude => OperatingSystem.IsWindows()
         ? "cmd.exe /k echo"
         : "/bin/sh -c \"echo $*; exec /bin/sh\" claude";

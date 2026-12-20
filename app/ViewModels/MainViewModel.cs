@@ -37,7 +37,8 @@ public sealed record GrupoEscolhido(string Nome, string Cor, string? PaiId);
 /// <param name="Fonte">Vazia usa a lista padrão.</param>
 /// <param name="PainelComando">Script do painel lateral; vazio, sem painel.</param>
 /// <param name="Avisar">Chamar a atenção quando um projeto fora da vista termina ou espera por você.</param>
-public sealed record Preferencias(string Fonte, double Tamanho, string PainelComando, bool Avisar = true);
+/// <param name="Horario">O horário limite, "17:45"; vazio, sem limite.</param>
+public sealed record Preferencias(string Fonte, double Tamanho, string PainelComando, bool Avisar = true, string Horario = "");
 
 /// <summary>Uma linha da árvore: o título de um grupo ou um projeto dentro dele.</summary>
 public abstract partial class LinhaDaArvore : ObservableObject
@@ -133,6 +134,20 @@ public sealed partial class LinhaDoProjeto : LinhaDaArvore
 
     public override Thickness Recuo => new(16 + Nivel * PassoDoRecuo, 0, 0, 0);
 
+    /// <summary>
+    /// A pasta sem tipo, numa base ou num grupo: a seta abre o que ela tem dentro, como no
+    /// Explorer. Nos Favoritos, Recentes e na pesquisa a linha é só o projeto.
+    /// </summary>
+    [ObservableProperty] private bool _temSeta;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Seta))]
+    private bool _aberta;
+
+    public string Seta => Aberta ? Glifos.SetaAberta : Glifos.SetaFechada;
+
+    [RelayCommand] private void AlternarPasta() => _main.AlternarPasta(Projeto);
+
     [RelayCommand] private void Subir() => _main.MoverFavorito(Projeto, -1);
     [RelayCommand] private void Descer() => _main.MoverFavorito(Projeto, 1);
 }
@@ -148,13 +163,30 @@ public sealed partial class ProjetoViewModel : ObservableObject
         Projeto = projeto;
         EhDaBmsoft = daBmsoft;
         _main = main;
-        var (glifo, cor) = Cia.Icone(info.Tipo);
-        Icone = glifo;
-        CorDoIcone = new SolidColorBrush(Color.Parse(cor));
         _corHex = GroupPalette.Normalizar(projeto.Cor) ?? GroupPalette.DoNome(info.Nome);
     }
 
-    public ProjetoDoCia Info { get; }
+    public ProjetoDoCia Info { get; private set; }
+
+    /// <summary>
+    /// O tipo lido de novo. A pasta pode nascer vazia e ganhar o .sln depois (o GImg ficou
+    /// sem o ícone do C# até o GTerm ser reaberto).
+    /// </summary>
+    internal void MudarTipo(string tipo) => Atualizar(Info with { Tipo = tipo });
+
+    /// <summary>Relida na base: o tipo e as subpastas mudam com a pasta.</summary>
+    internal void Atualizar(ProjetoDoCia lida)
+    {
+        if (lida.Tipo == Info.Tipo && lida.Subpastas == Info.Subpastas) return;
+        Info = Info with { Tipo = lida.Tipo, Subpastas = lida.Subpastas };
+        OnPropertyChanged(nameof(Icone));
+        OnPropertyChanged(nameof(CorDoIcone));
+        OnPropertyChanged(nameof(Tipo));
+        OnPropertyChanged(nameof(TemPastas));
+    }
+
+    /// <summary>Pasta sem tipo com subpastas: a linha dela, numa base ou num grupo, abre na árvore.</summary>
+    public bool TemPastas => Info.Subpastas && Info.Tipo == "pasta";
 
     /// <summary>O que o projeto lembra (painel, segundo terminal) e de onde sai o arranque do shell.</summary>
     public Projeto Projeto { get; }
@@ -163,8 +195,8 @@ public sealed partial class ProjetoViewModel : ObservableObject
     public string Pasta => Info.Pasta;
 
     /// <summary>O tipo (Delphi, C#, Go...) em Nerd Font, na cor do Terminal-Icons, como no cia.</summary>
-    public string Icone { get; }
-    public IBrush CorDoIcone { get; }
+    public string Icone => Cia.Icone(Info.Tipo).Glifo;
+    public IBrush CorDoIcone => new SolidColorBrush(Color.Parse(Cia.Icone(Info.Tipo).Cor));
 
     /// <summary>
     /// Da primeira base, a da BMSoft: lá o cia abre na delphi-writer, e pedido do Mantis e
@@ -600,6 +632,9 @@ public sealed partial class MainViewModel : ObservableObject
     public string Fonte => _workspace.Fonte is { Length: > 0 } f ? f + "," + FontePadrao : FontePadrao;
     public double TamanhoDaFonte => _workspace.TamanhoDaFonte;
 
+    /// <summary>O tamanho, que é em pontos, no que o terminal desenha (1 pt = 4/3 px).</summary>
+    public double TamanhoEmPixels => _workspace.TamanhoDaFonte * 4 / 3;
+
     // Nerd Font na frente: os ícones do prompt (oh-my-posh, starship) e de TUIs vivem na
     // área privada do Unicode, que a Cascadia Mono pura não tem. Depois das do Windows, os
     // nomes com que as Nerd Fonts se instalam no Linux e, por último, a monoespaçada do
@@ -648,9 +683,14 @@ public sealed partial class MainViewModel : ObservableObject
         _vigiaDasRevisoes.Tick += (_, _) =>
         {
             _ = LerRevisoesAsync();
+            _ = LerAgentesAsync();
+            _ = PausarNoHorarioAsync();
+
+            // o limite da sessão do plano a cada 30 s
+            if (++tiques % 15 == 0) _ = PausarNoLimiteAsync();
 
             // as marcas da árvore a cada minuto: a revisão pode ter sido feita em outro terminal
-            if (++tiques % 30 != 0) return;
+            if (tiques % 30 != 0) return;
             _ = LerRevisoesDosProjetosAsync();
 
             // e a sessão do projeto parado à vista: o dia vira e o cia do terminal a faz crescer,
@@ -685,6 +725,8 @@ public sealed partial class MainViewModel : ObservableObject
         Visto();
         OnPropertyChanged(nameof(MostrarParado));
         if (value is { Sessao: null }) _ = CarregarQuadroAsync(value);
+        // aberto, sem quadro: o tipo é relido mesmo assim (o Claude pode ter criado o .sln na pasta vazia)
+        else value?.MudarTipo(Cia.Tipo(value.Pasta));
     }
 
     partial void OnLinhaSelecionadaChanged(LinhaDaArvore? value)
@@ -714,6 +756,7 @@ public sealed partial class MainViewModel : ObservableObject
     internal async Task CarregarQuadroAsync(ProjetoViewModel p)
     {
         var git = Task.Run(() => Cia.Git(p.Pasta));
+        p.MudarTipo(Cia.Tipo(p.Pasta));
         p.TemClaudeMd = File.Exists(Path.Combine(p.Pasta, "CLAUDE.md"));
         await LerNotaAsync(p);
         await LerSessaoAsync(p);
@@ -757,16 +800,73 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     private void CarregarProjetos()
     {
-        var primeira = _workspace.Bases.FirstOrDefault();
+        var infos = Cia.Projetos(_workspace.Bases).ToList();
+        infos.AddRange(DasPastasAbertas(infos));
+        infos.AddRange(LembradasDeDentro(infos.Select(i => i.Pasta)));
 
-        var novos = Cia.Projetos(_workspace.Bases)
-            .Select(info => Projetos.FirstOrDefault(p => Mesma(p.Pasta, info.Pasta)) ??
-                            new ProjetoViewModel(info, PreferenciasDe(info), Mesma(info.Base, primeira), this))
+        var novos = infos
+            .Select(info =>
+            {
+                if (Projetos.FirstOrDefault(p => Mesma(p.Pasta, info.Pasta)) is not { } p) return Novo(info);
+                p.Atualizar(info);
+                return p;
+            })
             .ToList();
         novos.AddRange(Abertos.Where(p => !novos.Contains(p)));
 
         Projetos.Clear();
         foreach (var p in novos) Projetos.Add(p);
+    }
+
+    // da primeira base, a da BMSoft, também quando a pasta está mais para dentro: o cia decide pelo caminho
+    private ProjetoViewModel Novo(ProjetoDoCia info) =>
+        new(info, PreferenciasDe(info), Mesma(info.Base, _workspace.Bases.FirstOrDefault()), this);
+
+    private bool PastaAberta(string pasta) => _workspace.PastasAbertas.Any(a => Mesma(a, pasta));
+
+    /// <summary>O que as pastas abertas na árvore têm dentro, e o das abertas lá dentro.</summary>
+    private List<ProjetoDoCia> DasPastasAbertas(IEnumerable<ProjetoDoCia> pastas)
+    {
+        var achadas = new List<ProjetoDoCia>();
+        foreach (var p in pastas.Where(p => p.Subpastas && PastaAberta(p.Pasta)))
+        {
+            var dentro = Cia.Dentro(p.Pasta, p.Base);
+            achadas.AddRange(dentro);
+            achadas.AddRange(DasPastasAbertas(dentro));
+        }
+        return achadas;
+    }
+
+    /// <summary>
+    /// As pastas de dentro (Tools\FixRec) que a árvore precisa conhecer mesmo com a de cima
+    /// fechada: favoritas, recentes, num grupo, ocultas ou a última à vista.
+    /// </summary>
+    private List<ProjetoDoCia> LembradasDeDentro(IEnumerable<string> conhecidas)
+    {
+        var vistas = conhecidas.ToHashSet(Chaves);
+        return _estado.Favoritos
+            .Concat(_estado.Recentes.Select(r => r.Referencia))
+            .Concat(_workspace.Grupos.SelectMany(g => g.Itens))
+            .Concat(_workspace.Ocultos)
+            .Append(_workspace.UltimaPasta ?? "")
+            .Where(l => !vistas.Contains(l.Trim().TrimEnd('\\', '/')))
+            .Select(l => Cia.PastaDeDentro(l, _workspace.Bases))
+            .OfType<ProjetoDoCia>()
+            .Where(i => vistas.Add(i.Pasta))
+            .ToList();
+    }
+
+    /// <summary>
+    /// A seta da pasta sem tipo: abre na árvore o que ela tem dentro, lido agora do disco, ou
+    /// fecha. A árvore lembra as abertas.
+    /// </summary>
+    public void AlternarPasta(ProjetoViewModel p)
+    {
+        if (_workspace.PastasAbertas.RemoveAll(a => Mesma(a, p.Pasta)) == 0) _workspace.PastasAbertas.Add(p.Pasta);
+        Salvar();
+        CarregarProjetos();
+        CarregarEstado();
+        Remontar();
     }
 
     private Projeto PreferenciasDe(ProjetoDoCia info)
@@ -792,7 +892,10 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (Cia.LerEstado(_workspace.EstadoDoCia) is { } lido) _estado = lido;
 
-        _favoritos = _estado.Favoritos.Select(Achar).OfType<ProjetoViewModel>().Distinct().ToList();
+        // favorito ou recente de uma pasta de dentro, com a de cima fechada na árvore
+        foreach (var info in LembradasDeDentro(Projetos.Select(p => p.Pasta))) Projetos.Add(Novo(info));
+
+        _favoritos =_estado.Favoritos.Select(Achar).OfType<ProjetoViewModel>().Distinct().ToList();
         var aberturas = _estado.Recentes
             .Select(r => (P: Achar(r.Referencia), R: r))
             .Where(x => x.P is not null)
@@ -867,18 +970,22 @@ public sealed partial class MainViewModel : ObservableObject
         var novas = new List<LinhaDaArvore>();
         var agora = DateTime.Now;
 
+        LinhaDoProjeto Linha(string id, ProjetoViewModel p, string extra, int nivel)
+        {
+            var chave = "p|" + id + "|" + p.Pasta;
+            var l = (LinhaDoProjeto)(_cache.TryGetValue(chave, out var existente)
+                ? existente
+                : _cache[chave] = new LinhaDoProjeto(this, p, id));
+            l.Extra = extra;
+            l.Nivel = nivel;
+            l.TemSeta = l.Aberta = false;
+            novas.Add(l);
+            return l;
+        }
+
         void Acrescentar(string id, IEnumerable<(ProjetoViewModel P, string Extra)> itens, int nivel)
         {
-            foreach (var (p, extra) in itens)
-            {
-                var chave = "p|" + id + "|" + p.Pasta;
-                var l = (LinhaDoProjeto)(_cache.TryGetValue(chave, out var existente)
-                    ? existente
-                    : _cache[chave] = new LinhaDoProjeto(this, p, id));
-                l.Extra = extra;
-                l.Nivel = nivel;
-                novas.Add(l);
-            }
+            foreach (var (p, extra) in itens) Linha(id, p, extra, nivel);
         }
 
         void Fixo(string id, string titulo, string cor, IEnumerable<(ProjetoViewModel P, string Extra)> itens,
@@ -891,14 +998,15 @@ public sealed partial class MainViewModel : ObservableObject
             if (!g.Recolhido) Acrescentar(id, lista, 0);
         }
 
-        static string NomeDaBase(ProjetoViewModel p) => Path.GetFileName(p.Info.Base);
+        // onde ele está: a base, ou a pasta de cima quando ele está mais para dentro (Tools)
+        static string Lugar(ProjetoViewModel p) => Path.GetFileName(Path.GetDirectoryName(p.Pasta)) ?? "";
 
         if (Filtro.Trim() is { Length: > 0 } termo)
         {
             Fixo(GrupoResultados, "Resultados", "#2F7BE8", Projetos
                     .Where(p => p.Nome.Contains(termo, StringComparison.CurrentCultureIgnoreCase))
                     .OrderBy(p => !p.Nome.StartsWith(termo, StringComparison.CurrentCultureIgnoreCase)) // estável: o resto fica na ordem das bases
-                    .Select(p => (p, NomeDaBase(p))),
+                    .Select(p => (p, Lugar(p))),
                 sempreAberto: true);
             return novas;
         }
@@ -924,6 +1032,21 @@ public sealed partial class MainViewModel : ObservableObject
 
         var todos = GruposDosProjetos();
         var porGrupo = ProjetosPorGrupo(todos, Visivel);
+        var emGrupo = porGrupo.Where(g => !EhBase(g.Key)).SelectMany(g => g.Value).ToHashSet();
+        var porPai = Projetos.ToLookup(p => Path.GetDirectoryName(p.Pasta) ?? "", Chaves);
+
+        // a pasta sem tipo abre como no Explorer: o que ela tem dentro vem embaixo, um nível
+        // adiante, menos o que foi para um grupo ou para Ocultos
+        void ComODeDentro(string id, ProjetoViewModel p, int nivel)
+        {
+            var l = Linha(id, p, "", nivel);
+            l.TemSeta = p.TemPastas;
+            l.Aberta = l.TemSeta && PastaAberta(p.Pasta);
+            if (!l.Aberta) return;
+            foreach (var dentro in porPai[p.Pasta].Where(d => Visivel(d) && !emGrupo.Contains(d))
+                         .OrderBy(d => d.Nome, StringComparer.CurrentCultureIgnoreCase))
+                ComODeDentro(id, dentro, nivel + 1);
+        }
 
         // o grupo, os subgrupos e os projetos que estão direto nele, como no GRepos. A
         // contagem é de tudo abaixo; recolhido, esconde tudo abaixo
@@ -936,7 +1059,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (titulo.Recolhido) return;
 
             foreach (var filho in GrupoArvore.Filhos(todos, g.Id)) Desenhar(filho, nivel + 1);
-            Acrescentar(g.Id, porGrupo[g.Id].Select(p => (p, "")), nivel);
+            foreach (var p in porGrupo[g.Id]) ComODeDentro(g.Id, p, nivel);
         }
 
         // os grupos do usuário são a parte arrumada: ficam acima das bases
@@ -944,7 +1067,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var b in _workspace.Bases.Where(b => !string.IsNullOrWhiteSpace(b)).Select(IdDaBase).Distinct())
             Desenhar(todos.First(g => g.Id == b), 0);
 
-        var escondidos = Projetos.Where(p => !Visivel(p)).Select(p => (p, NomeDaBase(p))).ToList();
+        var escondidos = Projetos.Where(p => !Visivel(p)).Select(p => (p, Lugar(p))).ToList();
         if (escondidos.Count > 0) Fixo(GrupoOcultos, "Ocultos", "#6B7280", escondidos);
 
         return novas;
@@ -1332,6 +1455,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(AbaAtiva));
         OnPropertyChanged(nameof(TemAbaAtiva));
         AcompanharConsumo();
+        AcompanharAgentes();
     }
 
     /// <summary>Abre o Claude no terminal do projeto se ainda não houver um.</summary>
@@ -1422,7 +1546,11 @@ public sealed partial class MainViewModel : ObservableObject
             }
         }
 
-        return Arranque.DoClaude(p.Projeto, claude, abertura.Argumentos);
+        // o Claude que sobe antes do horário limite sabe dele. Depois, quem mandou abrir foi o usuário
+        var argumentos = abertura.Argumentos;
+        if (HorarioLimite is { } h && agora < agora.Date + h.ToTimeSpan())
+            argumentos = (argumentos + $" --append-system-prompt \"{InstrucaoDoHorario(h)}\"").TrimStart();
+        return Arranque.DoClaude(p.Projeto, claude, argumentos);
     }
 
     private void AbrirAuxiliar(ProjetoViewModel p)
@@ -1513,7 +1641,7 @@ public sealed partial class MainViewModel : ObservableObject
         var contas = ClaudeHooks.Contas(Array.Empty<string>());
         var novas = await _dialogos.PreferenciasAsync(
             new Preferencias(_workspace.Fonte ?? "", _workspace.TamanhoDaFonte, _workspace.PainelComando ?? "",
-                _workspace.AvisarAtencao),
+                _workspace.AvisarAtencao, _workspace.HorarioLimite ?? ""),
             contas);
         if (novas is null) return;
 
@@ -1521,9 +1649,11 @@ public sealed partial class MainViewModel : ObservableObject
         _workspace.TamanhoDaFonte = Math.Clamp(novas.Tamanho, 8, 32);
         _workspace.PainelComando = novas.PainelComando.Trim();
         _workspace.AvisarAtencao = novas.Avisar;
+        _workspace.HorarioLimite = Horario(novas.Horario) is { } h ? Hora(h) : "";
         Salvar();
         OnPropertyChanged(nameof(Fonte));
         OnPropertyChanged(nameof(TamanhoDaFonte));
+        OnPropertyChanged(nameof(TamanhoEmPixels));
         OnPropertyChanged(nameof(TemPainel));
     }
 
@@ -1540,6 +1670,7 @@ public sealed partial class MainViewModel : ObservableObject
         _workspace.TamanhoDaFonte = novo;
         Salvar();
         OnPropertyChanged(nameof(TamanhoDaFonte));
+        OnPropertyChanged(nameof(TamanhoEmPixels));
     }
 
     /// <summary>Abre ou fecha o painel lateral do projeto selecionado, e lembra a escolha.</summary>
@@ -1576,6 +1707,39 @@ public sealed partial class MainViewModel : ObservableObject
         if (p.Projeto.Auxiliar) AbrirAuxiliar(p);
         else FecharAuxiliar(p);
         Mostrar();
+    }
+
+    /// <summary>O segundo terminal fica ao lado do principal, e não embaixo. Vale para a janela.</summary>
+    public bool AuxiliarAoLado => _workspace.AuxiliarAoLado;
+
+    // o botão diz para onde o segundo terminal vai
+    public string GlifoDeVirarAuxiliar => AuxiliarAoLado ? Glifos.Embaixo : Glifos.AoLado;
+    public string DicaDeVirarAuxiliar => AuxiliarAoLado
+        ? "Pôr o segundo terminal embaixo do principal. O divisor entre os dois arrasta"
+        : "Pôr o segundo terminal ao lado do principal. O divisor entre os dois arrasta";
+
+    [RelayCommand]
+    private void VirarAuxiliar()
+    {
+        _workspace.AuxiliarAoLado = !_workspace.AuxiliarAoLado;
+        Salvar();
+        OnPropertyChanged(nameof(AuxiliarAoLado));
+        OnPropertyChanged(nameof(GlifoDeVirarAuxiliar));
+        OnPropertyChanged(nameof(DicaDeVirarAuxiliar));
+    }
+
+    /// <summary>
+    /// A parte da área dos terminais que é do segundo, na altura ou na largura: o divisor entre os
+    /// dois. Vem do workspace, que se edita à mão: fora da faixa, o mais perto dela.
+    /// </summary>
+    public double ParteDoAuxiliar
+    {
+        get => double.IsFinite(_workspace.ParteDoAuxiliar) ? Math.Clamp(_workspace.ParteDoAuxiliar, 0.1, 0.9) : 0.3;
+        set
+        {
+            _workspace.ParteDoAuxiliar = Math.Clamp(value, 0.1, 0.9);
+            Salvar();
+        }
     }
 
     /// <summary>Ctrl+1 a Ctrl+9: o favorito naquela posição, como o [n] do cia.</summary>

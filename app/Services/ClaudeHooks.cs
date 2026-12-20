@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Encodings.Web;
@@ -30,15 +31,21 @@ public static class ClaudeHooks
     // PostToolUse e não PreToolUse como "rodando": o Pre dispara antes do pedido de
     // permissão, e os dois hooks correndo juntos deixariam o estado ao acaso. As duas
     // ferramentas do Pre são as que param para perguntar algo a quem está no teclado.
-    private static readonly (string Evento, string? Filtro, string Estado)[] Ganchos =
+    // Os "rodando" são assíncronos: o PostToolUse roda a cada ferramenta e o Claude
+    // esperava cada um (~270 ms, quase tudo o shell que ele abre para o hook). Por isso um
+    // deles pode terminar depois do aviso seguinte, e o Avisar não deixa cobrir um mais novo.
+    // O fim é só o do processo: o /clear e o /resume também encerram a sessão (clear,
+    // resume), mas o Claude continua aberto, e o fim é o que faz a sessão encerrar o
+    // processo que não sai sozinho (TerminalSessao.PrazoDepoisDoFim).
+    private static readonly (string Evento, string? Filtro, string Estado, bool Assincrono)[] Ganchos =
     {
-        ("SessionStart", null, "pronto"),
-        ("UserPromptSubmit", null, "rodando"),
-        ("PostToolUse", null, "rodando"),
-        ("PreToolUse", "AskUserQuestion|ExitPlanMode", "aguardando"),
-        ("Notification", "permission_prompt|elicitation_dialog", "aguardando"),
-        ("Stop", null, "concluido"),
-        ("SessionEnd", null, "fim"),
+        ("SessionStart", null, "pronto", false),
+        ("UserPromptSubmit", null, "rodando", true),
+        ("PostToolUse", null, "rodando", true),
+        ("PreToolUse", "AskUserQuestion|ExitPlanMode", "aguardando", false),
+        ("Notification", "permission_prompt|elicitation_dialog", "aguardando", false),
+        ("Stop", null, "concluido", false),
+        ("SessionEnd", "logout|prompt_input_exit|other", "fim", false),
     };
 
     private static readonly JsonSerializerOptions Opcoes = new()
@@ -54,15 +61,33 @@ public static class ClaudeHooks
 
         try
         {
-            // o carimbo faz dois avisos iguais seguidos serem dois avisos
+            // o carimbo faz dois avisos iguais seguidos serem dois avisos; é a hora em que
+            // o hook começou, e não a de agora, para um assíncrono atrasado perder a vez
             if (Environment.GetEnvironmentVariable(VarDoArquivo) is { Length: > 0 } arquivo)
-                File.WriteAllText(arquivo, args[1] + " " + DateTime.UtcNow.Ticks);
+            {
+                var carimbo = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks;
+                if (File.Exists(arquivo) && !PodeGravar(Compartilhado.Texto(arquivo), carimbo, DateTime.UtcNow.Ticks))
+                    return true;
+                File.WriteAllText(arquivo, args[1] + " " + carimbo);
+            }
         }
         catch (Exception)
         {
             // um hook que falha vira mensagem de erro dentro do Claude: melhor perder o aviso
         }
         return true;
+    }
+
+    /// <summary>
+    /// O aviso que começou em <paramref name="carimbo"/> pode gravar por cima do que está no
+    /// arquivo: só não pode cobrir um que começou depois dele. Carimbo do futuro (o relógio
+    /// foi adiantado para um teste e voltou) ou ilegível não segura nada.
+    /// </summary>
+    internal static bool PodeGravar(string noArquivo, long carimbo, long agora)
+    {
+        var partes = noArquivo.Split(' ');
+        if (partes.Length < 2 || !long.TryParse(partes[1].Trim(), out var gravado)) return true;
+        return gravado <= carimbo || gravado > agora;
     }
 
     /// <summary>
@@ -288,20 +313,27 @@ public static class ClaudeHooks
         {
             if (Ler(pastaDaConta)["hooks"] is not JsonObject hooks) return false;
 
+            // por evento: o mesmo comando vale para dois eventos, e o filtro e o assíncrono contam
             var instaladas = hooks
-                .SelectMany(par => par.Value as JsonArray ?? new JsonArray())
-                .Where(Nosso)
-                .SelectMany(grupo => grupo!["hooks"]!.AsArray())
-                .Select(c => c?["command"]?.GetValue<string>() ?? "")
+                .SelectMany(par => (par.Value as JsonArray ?? new JsonArray())
+                    .Where(Nosso)
+                    .SelectMany(grupo => grupo!["hooks"]!.AsArray()
+                        .Select(c => Chave(par.Key, grupo["matcher"]?.GetValue<string>(),
+                            c?["command"]?.GetValue<string>() ?? "",
+                            c?["async"] is JsonValue v && v.TryGetValue<bool>(out var a) && a))))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            return instaladas.Count > 0 && !instaladas.SetEquals(Ganchos.Select(g => Comando(exe, g.Estado)));
+            return instaladas.Count > 0 &&
+                   !instaladas.SetEquals(Ganchos.Select(g => Chave(g.Evento, g.Filtro, Comando(exe, g.Estado), g.Assincrono)));
         }
         catch (Exception)
         {
             return false; // settings.json ilegível: não é caso de regravar por cima
         }
     }
+
+    private static string Chave(string evento, string? filtro, string comando, bool assincrono) =>
+        $"{evento} [{filtro}] {comando}{(assincrono ? " async" : "")}";
 
     /// <summary>
     /// Reinstala os hooks das contas onde eles apontam para outro executável. Só mexe onde
@@ -333,17 +365,19 @@ public static class ClaudeHooks
         Tirar(raiz);
 
         if (raiz["hooks"] is not JsonObject hooks) raiz["hooks"] = hooks = new JsonObject();
-        foreach (var (evento, filtro, estado) in Ganchos)
+        foreach (var (evento, filtro, estado, assincrono) in Ganchos)
         {
             if (hooks[evento] is not JsonArray grupos) hooks[evento] = grupos = new JsonArray();
 
             var grupo = new JsonObject();
             if (filtro is not null) grupo["matcher"] = filtro;
-            grupo["hooks"] = new JsonArray(new JsonObject
+            var comando = new JsonObject
             {
                 ["type"] = "command",
                 ["command"] = Comando(exe, estado),
-            });
+            };
+            if (assincrono) comando["async"] = true;
+            grupo["hooks"] = new JsonArray(comando);
             grupos.Add(grupo);
         }
 

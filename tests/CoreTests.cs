@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
@@ -451,6 +452,65 @@ public class ConPtyTests
 public class SaidaDoTerminalTests
 {
     /// <summary>
+    /// Vídeo inverso (SGR 7) com a cor padrão troca o texto e o fundo do terminal, como no Windows
+    /// Terminal. O oh-my-posh (tema paradox) abre o prompt com um triângulo (U+E0B0) amarelo de
+    /// fundo padrão, inverso: ele saía branco, e o inverso sem cor nenhuma não invertia.
+    /// </summary>
+    [AvaloniaFact]
+    public void InversoComACorPadraoTrocaTextoEFundo()
+    {
+        // dez blocos como o começo do prompt, e o resto da linha em espaços inversos sem cor
+        var cores = Pixels("\x1b[38;2;255;233;170;49m\x1b[7m" + new string('█', 10) + "\x1b[0m\x1b[7m" + new string(' ', 30) + "\x1b[0m",
+            (20, 3), (150, 3));
+
+        Assert.Equal(FundoPadrao, cores[0]); // o texto inverso fica na cor do fundo
+        Assert.Equal(Avalonia.Media.Colors.White, cores[1]); // e o fundo inverso, na do texto
+    }
+
+    /// <summary>
+    /// Cor RGB com vermelho e verde em zero continua RGB: o XTerm.NET devolve só o número, e o azul
+    /// puro (255) saía como a cor 255 da paleta, cinza.
+    /// </summary>
+    [AvaloniaFact]
+    public void CorRgbNaoViraCorDaPaleta()
+    {
+        var cores = Pixels("\x1b[48;2;0;0;255m" + new string(' ', 30) + "\x1b[0m", (20, 3));
+
+        Assert.Equal(Avalonia.Media.Color.FromRgb(0, 0, 255), cores[0]);
+    }
+
+    private static readonly Avalonia.Media.Color FundoPadrao = Avalonia.Media.Color.FromRgb(0x14, 0x15, 0x1B);
+
+    /// <summary>O texto escrito num terminal de 300 x 100 e a cor de cada ponto, já desenhado.</summary>
+    private static Avalonia.Media.Color[] Pixels(string texto, params (int X, int Y)[] pontos)
+    {
+        var modelo = new TerminalControlModel(new TerminalOptions { Cols = 40, Rows = 3 });
+        var terminal = new TerminalControl { Model = modelo, DefaultBackground = new Avalonia.Media.SolidColorBrush(FundoPadrao) };
+        var janela = new Window { Width = 300, Height = 100, Content = terminal };
+        janela.Show();
+        Dispatcher.UIThread.RunJobs();
+        modelo.Feed(texto);
+
+        // na suíte inteira o quadro às vezes ainda é o de antes do texto (só o fundo): captura
+        // de novo até algum ponto sair do fundo, certo ou errado
+        Avalonia.Media.Color[] cores = [];
+        for (var i = 0; i < 50 && cores.All(c => c == FundoPadrao); i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            using var quadro = janela.CaptureRenderedFrame()!;
+            using var bits = quadro.Lock();
+            cores = pontos.Select(p =>
+            {
+                var cor = Avalonia.Media.Color.FromUInt32((uint)System.Runtime.InteropServices.Marshal.ReadInt32(bits.Address, (p.Y * bits.RowBytes) + (p.X * 4)));
+                return bits.Format == Avalonia.Platform.PixelFormats.Rgba8888 ? Avalonia.Media.Color.FromArgb(cor.A, cor.B, cor.G, cor.R) : cor;
+            }).ToArray();
+        }
+
+        janela.Close();
+        return cores;
+    }
+
+    /// <summary>
     /// A leitura para onde o pipe quiser, e a tela tira um tanto por vez: em qualquer corte,
     /// o caractere pela metade espera o resto, e nada vira "�".
     /// </summary>
@@ -573,6 +633,42 @@ public class CiaTests : IDisposable
             projetos.Select(p => p.Tipo));
         Assert.All(projetos, p => Assert.Equal(b, p.Base));
         Assert.Equal(char.ConvertFromUtf32(0xF0B0B), Cia.Icone("delphi").Glifo);
+    }
+
+    /// <summary>
+    /// Pasta sem tipo que junta projetos (Tools, Testes64) abre na árvore: o que ela tem dentro
+    /// vem como projeto da mesma base. Projeto com subpasta (Win32) não abre, nem a pasta que só
+    /// tem pasta oculta. A pasta de dentro lembrada (um favorito) se acha pelo caminho.
+    /// </summary>
+    [Fact]
+    public void PastaSemTipoComSubpastasAbreComoNoExplorer()
+    {
+        var b = Path.Combine(_raiz, "DBISAM");
+        Directory.CreateDirectory(Path.Combine(b, "Tools", "FixRec", "Win32"));
+        File.WriteAllText(Path.Combine(b, "Tools", "FixRec", "FixRec.dpr"), "");
+        Directory.CreateDirectory(Path.Combine(b, "Tools", "Velhos", "Bina"));
+        Directory.CreateDirectory(Path.Combine(b, "Docs"));
+        Directory.CreateDirectory(Path.Combine(b, "SoGit", ".git")).Attributes |= FileAttributes.Hidden;
+
+        var projetos = Cia.Projetos(new[] { b });
+        Assert.Equal(new[] { "Docs", "SoGit", "Tools" }, projetos.Select(p => p.Nome));
+        Assert.Equal(new[] { false, false, true }, projetos.Select(p => p.Subpastas));
+
+        var tools = projetos.Single(p => p.Nome == "Tools");
+        var dentro = Cia.Dentro(tools.Pasta, tools.Base);
+        Assert.Equal(new[] { "FixRec", "Velhos" }, dentro.Select(p => p.Nome));
+        Assert.Equal(new[] { "delphi", "pasta" }, dentro.Select(p => p.Tipo));
+        Assert.Equal(new[] { false, true }, dentro.Select(p => p.Subpastas)); // o Win32 do FixRec não conta
+        Assert.All(dentro, p => Assert.Equal(b, p.Base));
+        Assert.Empty(Cia.Dentro(Path.Combine(b, "não-existe"), b));
+
+        var fixRec = Path.Combine(b, "Tools", "FixRec");
+        Assert.Equal(dentro[0], Cia.PastaDeDentro(fixRec + "\\", new[] { _raiz + "\\outra", b + "\\" }));
+        Assert.Null(Cia.PastaDeDentro(tools.Pasta, new[] { b })); // o primeiro nível vem da base
+        Assert.Null(Cia.PastaDeDentro(Path.Combine(b, "Tools", "Sumiu"), new[] { b }));
+        Assert.Null(Cia.PastaDeDentro(fixRec, new[] { Path.Combine(_raiz, "Private") }));
+        Directory.CreateDirectory(b + "X\\Tools\\FixRec");
+        Assert.Null(Cia.PastaDeDentro(b + "X\\Tools\\FixRec", new[] { b })); // DBISAMX não é a base DBISAM
     }
 
     /// <summary>
@@ -1276,6 +1372,43 @@ public class JanelaTests : IDisposable
     }
 
     /// <summary>
+    /// A etiqueta com a contagem do grupo tem a mesma largura com um algarismo e com dois (a do
+    /// 2 saía menor que a do 54, nota do GNotas), e os nomes dos grupos começam todos no mesmo lugar.
+    /// </summary>
+    [AvaloniaFact]
+    public void EtiquetasDosGruposDoMesmoTamanho()
+    {
+        Montar();
+        for (var i = 1; i <= 10; i++)
+        {
+            Directory.CreateDirectory(Path.Combine(Bmsoft, "Modulo" + i));
+            File.WriteAllText(Path.Combine(Bmsoft, "Modulo" + i, "Modulo.dpr"), "");
+        }
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        try
+        {
+            janela.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(12, vm.Linhas.OfType<GrupoDaArvore>().Single(g => g.Titulo == "DBISAM").Contagem);
+
+            var etiquetas = janela.GetVisualDescendants().OfType<Grid>().Where(g => g.Name == "EtiquetaDaContagem").ToList();
+            Assert.Equal(4, etiquetas.Count);
+            Assert.Single(etiquetas.Select(e => e.Bounds.Width).Distinct());
+            var nomes = janela.GetVisualDescendants().OfType<TextBlock>()
+                .Where(t => t.DataContext is GrupoDaArvore g && t.Text == g.Titulo).ToList();
+            Assert.Equal(4, nomes.Count);
+            Assert.Single(nomes.Select(t => t.TranslatePoint(default, janela)!.Value.X).Distinct());
+            Foto(janela, "grupos.png");
+        }
+        finally
+        {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
+    }
+
+    /// <summary>
     /// A janela de verdade, com a árvore populada: erro de binding só aparece quando o
     /// template é construído. A árvore é a do cia (Favoritos, Recentes e as bases, estas
     /// recolhidas), o último projeto volta selecionado e parado, e nada roda até o usuário
@@ -1326,6 +1459,17 @@ public class JanelaTests : IDisposable
             Assert.False(financeiro.TemSessao);
             Assert.False(financeiro.TemAbertura);
 
+            // o tipo é relido com o quadro: a pasta que nasce vazia e ganha o projeto depois
+            var mudou = Projeto(vm, "GTerm");
+            var dpr = Path.Combine(PastaDoGTerm, "GTerm.dpr");
+            File.WriteAllText(dpr, "");
+            await vm.CarregarQuadroAsync(mudou);
+            Assert.Equal(Cia.Icone("delphi").Glifo, mudou.Icone);
+            Assert.Equal("Delphi", mudou.Tipo);
+            File.Delete(dpr);
+            await vm.CarregarQuadroAsync(mudou);
+            Assert.Equal(Cia.Icone("csharp").Glifo, mudou.Icone);
+
             // a pesquisa, compacta (28), fica no meio da faixa da altura do cabeçalho do cartão do
             // terminal (32), ao lado; os botões redondos ao lado dela têm a altura dela. Os outros
             // jeitos de abrir são pílulas de 24, como Projetos e Sessões em cima, e a escolhida é a acesa
@@ -1340,7 +1484,7 @@ public class JanelaTests : IDisposable
             List<Button> Pilulas() => janela.GetVisualDescendants().OfType<Button>()
                 .Where(b => b.IsEffectivelyVisible && (b.Classes.Contains("pilula") || b.Classes.Contains("aba")))
                 .ToList();
-            Assert.Equal(8, Pilulas().Count(b => b.Classes.Contains("pilula"))); // com a do Consumo, no canto
+            Assert.Equal(9, Pilulas().Count(b => b.Classes.Contains("pilula"))); // com as do Consumo e dos Agentes, no canto
             var projetos = Pilulas().Single(b => b.Command == vm.VerProjetosCommand);
             var sessoes = Pilulas().Single(b => b.Command == vm.VerSessoesCommand);
             Assert.DoesNotContain("apagada", projetos.Classes);
@@ -1449,6 +1593,19 @@ public class JanelaTests : IDisposable
             Assert.True(vm.Sessoes[0].Ativa);
             vm.SelecionarPorNumero(9);
             Assert.Same(financeiro, vm.Selecionado);
+
+            // aberto não lê o quadro, mas escolher relê o tipo: o Claude aberto na pasta é quem
+            // cria o projeto nela
+            var dprDoFinanceiro = Path.Combine(Financeiro, "Financeiro.dpr");
+            File.Delete(dprDoFinanceiro);
+            vm.Selecionado = gterm;
+            vm.Selecionado = financeiro;
+            Assert.Equal(Cia.Icone("pasta").Glifo, financeiro.Icone);
+            File.WriteAllText(dprDoFinanceiro, "");
+            vm.Selecionado = gterm;
+            vm.Selecionado = financeiro;
+            Assert.Equal(Cia.Icone("delphi").Glifo, financeiro.Icone);
+            Assert.Equal("Delphi", financeiro.Tipo);
 
             // o quadro do cia num projeto com CLAUDE.md, aberto pelo cia há pouco, num pedido.
             // O git e a sessão vêm postos à mão: a sessão estaria na conta do Claude de verdade
@@ -1738,6 +1895,213 @@ public class JanelaTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// A pasta sem tipo com projetos dentro (nota do GNotas, 15/12/2026: Tools, Testes64, Todos
+    /// os Projetos BM) abre na árvore como no Explorer: pela seta, por → e ←. O que está dentro
+    /// é projeto da base: abre como o cia abriria pelo caminho, vira favorito e a pesquisa acha.
+    /// A árvore lembra as pastas abertas, e o favorito de dentro continua com a pasta fechada e
+    /// com o app aberto de novo.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task PastaComProjetosDentroAbreNaArvore()
+    {
+        Montar();
+        var tools = Path.Combine(Bmsoft, "Tools");
+        var fixRec = Path.Combine(tools, "FixRec");
+        Directory.CreateDirectory(Path.Combine(fixRec, "Win32"));
+        File.WriteAllText(Path.Combine(fixRec, "FixRec.dpr"), "");
+        Directory.CreateDirectory(Path.Combine(tools, "Velhos", "Bina"));
+
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        var base_ = "base:" + Bmsoft;
+        LinhaDoProjeto Linha(string nome) =>
+            vm.Linhas.OfType<LinhaDoProjeto>().Single(l => l.Grupo == base_ && l.Projeto.Nome == nome);
+        Button Seta(string nome) => janela.GetVisualDescendants().OfType<Button>()
+            .Single(b => b.Classes.Contains("seta") && b.DataContext == Linha(nome));
+        TextBlock Icone(string nome) => janela.GetVisualDescendants().OfType<TextBlock>()
+            .Single(t => t.Classes.Contains("nerd") && t.DataContext == Linha(nome));
+        double X(Visual v) => v.TranslatePoint(default, janela)!.Value.X;
+        void Clicar(Button b)
+        {
+            Dispatcher.UIThread.RunJobs(); // a linha pode ter descido com a árvore remontada
+            var meio = b.TranslatePoint(new Point(b.Bounds.Width / 2, b.Bounds.Height / 2), janela)!.Value;
+            janela.MouseDown(meio, MouseButton.Left);
+            janela.MouseUp(meio, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        try
+        {
+            janela.Show();
+            Titulo(vm, "DBISAM").AlternarCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+
+            // fechada, a base mostra só o primeiro nível, como o cia; a seta só na pasta sem tipo,
+            // no recuo, e os ícones do mesmo nível continuam alinhados
+            Assert.Equal(new[] { "Financeiro", "Notas", "Tools" }, Nomes(vm, base_));
+            Assert.Equal(3, Titulo(vm, "DBISAM").Contagem);
+            Assert.True(Linha("Tools").TemSeta);
+            Assert.False(Linha("Financeiro").TemSeta);
+            Assert.True(Seta("Tools").IsEffectivelyVisible);
+            Assert.False(Seta("Financeiro").IsVisible);
+            Assert.Equal(X(Icone("Financeiro")), X(Icone("Tools")));
+            Assert.True(X(Seta("Tools")) + Seta("Tools").Bounds.Width <= X(Icone("Tools")));
+            Assert.True(X(Seta("Tools")) > X(janela.FindControl<ListBox>("Lista")!));
+
+            // a seta abre: o que está dentro vem embaixo, um nível adiante. O FixRec (Delphi, com
+            // o Win32 dentro) não abre; a pasta Velhos abre
+            Clicar(Seta("Tools"));
+            Assert.Equal(new[] { "Financeiro", "Notas", "Tools", "FixRec", "Velhos" }, Nomes(vm, base_));
+            Assert.Equal(3, Titulo(vm, "DBISAM").Contagem);
+            Assert.True(Linha("Tools").Aberta);
+            Assert.Equal(1, Linha("FixRec").Nivel);
+            Assert.False(Linha("FixRec").TemSeta);
+            Assert.True(Linha("Velhos").TemSeta);
+            Assert.Equal(new[] { tools }, WorkspaceStore.Load().PastasAbertas);
+            Assert.Equal("Financeiro", vm.Selecionado?.Nome); // a seta não escolhe a linha
+            Assert.Equal(X(Icone("Tools")) + 14, X(Icone("FixRec")));
+            Foto(janela, "pastas.png");
+
+            // → abre e ← fecha a pasta da linha escolhida
+            var velhos = janela.GetVisualDescendants().OfType<ListBoxItem>().Single(i => i.DataContext == Linha("Velhos"));
+            var nome = velhos.TranslatePoint(new Point(velhos.Bounds.Width / 2, velhos.Bounds.Height / 2), janela)!.Value;
+            janela.MouseDown(nome, MouseButton.Left);
+            janela.MouseUp(nome, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Velhos", vm.Selecionado?.Nome);
+            janela.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { "Financeiro", "Notas", "Tools", "FixRec", "Velhos", "Bina" }, Nomes(vm, base_));
+            Assert.Equal(2, Linha("Bina").Nivel);
+            Assert.Same(Linha("Velhos"), vm.LinhaSelecionada);
+            janela.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { "Financeiro", "Notas", "Tools", "FixRec", "Velhos" }, Nomes(vm, base_));
+
+            // o de dentro é projeto da base: na DBISAM o Claude abre na /delphi-writer, como o cia
+            // decide pelo caminho, e ele vira favorito
+            var projeto = Projeto(vm, "FixRec");
+            Assert.True(projeto.EhDaBmsoft);
+            projeto.FavoritarCommand.Execute(null);
+            Assert.Equal(new[] { "Financeiro", "FixRec" }, Nomes(vm, MainViewModel.GrupoFavoritos));
+            Assert.Equal(new[] { Financeiro, fixRec }, Cia.LerEstado(Estado)!.Favoritos);
+
+            // a pasta fechada e o app aberto de novo: o favorito continua, com o número dele, e a
+            // pesquisa acha, com a pasta de cima ao lado
+            PointerEventArgs? apertou = null;
+            Seta("Tools").AddHandler(InputElement.PointerPressedEvent, (_, e) => apertou = e, RoutingStrategies.Tunnel, handledEventsToo: true);
+            Clicar(Seta("Tools"));
+            Assert.Equal(new[] { "Financeiro", "Notas", "Tools" }, Nomes(vm, base_));
+            Assert.Equal(new[] { "Financeiro", "FixRec" }, Nomes(vm, MainViewModel.GrupoFavoritos));
+            var outra = new MainViewModel(new Dialogos());
+            Assert.Equal(new[] { "Financeiro", "FixRec" }, Nomes(outra, MainViewModel.GrupoFavoritos));
+            Assert.Equal("2", outra.Linhas.OfType<LinhaDoProjeto>().Single(l => l.Projeto.Nome == "FixRec").Extra);
+            // da pasta fechada não se lê nada: ficam só as lembradas, o favorito e a última à vista
+            Assert.Equal(new[] { "Financeiro", "FixRec", "GTerm", "Notas", "Tools", "Velhos" }, outra.Projetos.Select(p => p.Nome).Order());
+            Assert.Equal("Velhos", outra.Selecionado?.Nome);
+            outra.Filtro = "fix";
+            Assert.Equal(new[] { "FixRec" }, Nomes(outra, MainViewModel.GrupoResultados));
+            Assert.Equal("Tools", outra.Linhas.OfType<LinhaDoProjeto>().Single().Extra);
+
+            // o duplo clique na seta, de quem vem do Explorer, não sobe o Claude na pasta: o Avalonia
+            // não repassa o segundo clique ao botão, e a lista o recebe como o duplo clique da linha
+            var pasta = Projeto(vm, "Tools");
+            Seta("Tools").RaiseEvent(new TappedEventArgs(Gestures.DoubleTappedEvent, apertou!));
+            Assert.Null(pasta.IniciarCommand.ExecutionTask);
+            janela.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "Tools" && t.DataContext == Linha("Tools"))
+                .RaiseEvent(new TappedEventArgs(Gestures.DoubleTappedEvent, apertou!));
+            Assert.True(await Esperar(() => pasta.Sessao is not null)); // no nome, sobe
+
+            // num grupo do usuário, o de dentro sai da pasta de cima
+            Linha("Tools").AlternarPastaCommand.Execute(null);
+            var fiscal = vm.CriarGrupo("Fiscal");
+            vm.MoverProjeto(projeto, fiscal);
+            Assert.Equal(new[] { "FixRec" }, Nomes(vm, fiscal));
+            Assert.Equal(new[] { "Financeiro", "Notas", "Tools", "Velhos" }, Nomes(vm, base_));
+        }
+        finally
+        {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
+    }
+
+    /// <summary>
+    /// O segundo terminal embaixo ou ao lado do principal, com o divisor entre os dois para
+    /// arrastar (nota do GNotas, 15/12/2026). A parte de cada um e o lado ficam gravados, e sem o
+    /// segundo terminal o principal volta a ter a área inteira.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task SegundoTerminalEmbaixoOuAoLadoComDivisor()
+    {
+        Montar();
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        var principal = janela.FindControl<Border>("Cartao")!;
+        var segundo = janela.FindControl<Border>("CartaoDoAuxiliar")!;
+        var divisor = janela.FindControl<GridSplitter>("DivisorDoAuxiliar")!;
+        Rect Onde(Visual v) => new(v.TranslatePoint(default, janela)!.Value, v.Bounds.Size);
+        try
+        {
+            janela.Show();
+            var financeiro = Projeto(vm, "Financeiro");
+            await financeiro.IniciarCommand.ExecuteAsync(null);
+            await vm.AlternarAuxiliarCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+
+            // embaixo, como sempre foi, com 30% da altura e o divisor no vão de 8 entre os cartões
+            var (p, s, d) = (Onde(principal), Onde(segundo), Onde(divisor));
+            Assert.False(vm.AuxiliarAoLado);
+            Assert.Equal(p.X, s.X);
+            Assert.Equal(p.Width, s.Width);
+            Assert.Equal(p.Bottom, d.Y);
+            Assert.Equal(8, d.Height);
+            Assert.Equal(d.Bottom, s.Y);
+            Assert.Equal(0.3, s.Height / (p.Height + s.Height), 2);
+
+            // o divisor arrastado 80 para cima: o segundo cresce, e a parte dele fica gravada
+            var meio = d.Center;
+            janela.MouseDown(meio, MouseButton.Left);
+            janela.MouseMove(meio - new Point(0, 40), RawInputModifiers.LeftMouseButton);
+            janela.MouseMove(meio - new Point(0, 80), RawInputModifiers.LeftMouseButton);
+            janela.MouseUp(meio - new Point(0, 80), MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            (p, s) = (Onde(principal), Onde(segundo));
+            Assert.Equal(d.Height, Onde(divisor).Height);
+            Assert.True(s.Height > 0.3 * (p.Height + s.Height) + 60, $"o segundo ficou com {s.Height} de {p.Height + s.Height}");
+            Assert.Equal(s.Height / (p.Height + s.Height), WorkspaceStore.Load().ParteDoAuxiliar, 2);
+            var parte = vm.ParteDoAuxiliar;
+
+            // ao lado: a mesma parte, na largura, e o botão passa a oferecer o embaixo
+            var virar = janela.FindControl<Button>("VirarAuxiliar")!;
+            Assert.Equal(Glifos.AoLado, virar.GetVisualDescendants().OfType<TextBlock>().Single().Text);
+            virar.Command!.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            (p, s, d) = (Onde(principal), Onde(segundo), Onde(divisor));
+            Assert.True(WorkspaceStore.Load().AuxiliarAoLado);
+            Assert.Equal(Glifos.Embaixo, virar.GetVisualDescendants().OfType<TextBlock>().Single().Text);
+            Assert.Equal(p.Y, s.Y);
+            Assert.Equal(p.Height, s.Height);
+            Assert.Equal(p.Right, d.X);
+            Assert.Equal(8, d.Width);
+            Assert.Equal(d.Right, s.X);
+            Assert.Equal(parte, s.Width / (p.Width + s.Width), 2);
+            Foto(janela, "auxiliar-ao-lado.png");
+
+            // o projeto sem segundo terminal: o principal fica com a área inteira
+            var area = Onde(janela.FindControl<Grid>("AreaDosTerminais")!);
+            vm.Ver(Projeto(vm, "Notas"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(segundo.IsVisible);
+            Assert.Equal(area, Onde(principal));
+        }
+        finally
+        {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
+    }
+
     /// <summary>O motivo de o app existir: nada se encerra sem confirmação.</summary>
     [AvaloniaFact]
     public async Task EncerrarSoComConfirmacao()
@@ -1845,6 +2209,68 @@ public class JanelaTests : IDisposable
         Assert.True(sessao.Encerrada);
         Assert.DoesNotContain("digitadoexit", Tela(sessao));
         Assert.True(await sessao.SairAsync("exit", TimeSpan.FromSeconds(10))); // já saiu: nada a fazer
+    }
+
+    /// <summary>
+    /// O Claude que imprime o "Resume this session with" e não sai: passado o prazo depois do aviso
+    /// de fim (o hook SessionEnd), o processo é encerrado, e o terminal fica com o aviso e o Enter.
+    /// Um aviso mais novo dentro do prazo segura, e o processo que não é o Claude (um shell) fica.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task ClaudeQueNaoSaiDepoisDoFimDaSessaoEEncerrado()
+    {
+        // o cmd (no Linux, o sh) no lugar do Claude: continua aberto depois do aviso de fim, como o Claude preso
+        var (programa, argumentos) = OperatingSystem.IsWindows() ? ("cmd.exe", "/k") : ("/bin/sh", "");
+        using var claude = new TerminalSessao(() => Arranque.DoClaude(new Projeto { Pasta = _raiz }, programa, argumentos))
+            { PrazoDepoisDoFim = TimeSpan.FromSeconds(2) };
+        using var shell = new TerminalSessao(() => new Arranque((programa + " " + argumentos).Trim(), _raiz, null, null))
+            { PrazoDepoisDoFim = TimeSpan.FromMilliseconds(200) };
+        claude.Iniciar();
+        shell.Iniciar();
+
+        async Task Avisar(TerminalSessao s, string aviso, bool esperaComando)
+        {
+            s.Modelo.Send($"echo {aviso}> \"{DeTeste.ArquivoDeEstado}\"\r");
+            Assert.True(await Esperar(() => s.EsperaComando == esperaComando), aviso + " não chegou: " + Tela(s));
+        }
+
+        // segue vivo por todo o tempo, e não só no fim dele
+        async Task<bool> Vivo(TerminalSessao s, TimeSpan tempo)
+        {
+            var relogio = Stopwatch.StartNew();
+            while (relogio.Elapsed < tempo && !s.Encerrada)
+            {
+                await Task.Delay(100);
+                Dispatcher.UIThread.RunJobs();
+            }
+            return !s.Encerrada;
+        }
+
+        foreach (var s in new[] { claude, shell })
+        {
+            Assert.True(await Esperar(() => Tela(s).Contains(DeTeste.Prompt)), "sem prompt: " + Tela(s));
+            await Avisar(s, "pronto a", true);
+        }
+
+        // o fim e outro aviso logo depois: a sessão continuou, e o processo fica
+        await Avisar(claude, "fim b", false);
+        await Avisar(claude, "pronto c", true);
+        Assert.True(await Vivo(claude, TimeSpan.FromSeconds(3)), Tela(claude));
+
+        // o shell não é o Claude: o fim de um claude aberto nele não encerra nada
+        await Avisar(shell, "fim d", false);
+        Assert.True(await Vivo(shell, TimeSpan.FromSeconds(1)), Tela(shell));
+
+        // só o fim: o processo é encerrado, e o terminal fica como numa saída normal
+        claude.PrazoDepoisDoFim = TimeSpan.FromMilliseconds(200);
+        await Avisar(claude, "fim e", false);
+        Assert.True(await Esperar(() => claude.Encerrada), "o processo não foi encerrado: " + Tela(claude));
+        Assert.Contains("Claude encerrado — Enter retoma a sessão", Tela(claude));
+
+        // o Enter sobe outro, e o fim que ficou no arquivo não o encerra
+        claude.Modelo.Send("\r");
+        Assert.True(await Esperar(() => !claude.Encerrada), Tela(claude));
+        Assert.True(await Vivo(claude, TimeSpan.FromSeconds(1)), Tela(claude));
     }
 
     /// <summary>
@@ -2015,12 +2441,13 @@ public class JanelaTests : IDisposable
         try
         {
             Assert.Equal(MainViewModel.FontePadrao, vm.Fonte);
-            Assert.Equal(13, vm.TamanhoDaFonte);
+            Assert.Equal(10, vm.TamanhoDaFonte);
 
             await vm.AbrirPreferenciasCommand.ExecuteAsync(null);
 
             Assert.StartsWith("JetBrainsMono NFM,", vm.Fonte);
             Assert.Equal(15, vm.TamanhoDaFonte);
+            Assert.Equal(20, vm.TamanhoEmPixels); // em pontos, como no Windows Terminal
             Assert.Equal("JetBrainsMono NFM", WorkspaceStore.Load().Fonte);
             Assert.Equal(15, WorkspaceStore.Load().TamanhoDaFonte);
         }
@@ -2051,16 +2478,16 @@ public class JanelaTests : IDisposable
             }
 
             Tecla(Key.OemPlus, PhysicalKey.Equal);
-            Assert.Equal(14, vm.TamanhoDaFonte);
+            Assert.Equal(11, vm.TamanhoDaFonte);
             Tecla(Key.Add, PhysicalKey.NumPadAdd);
-            Assert.Equal(15, vm.TamanhoDaFonte);
-            Assert.Equal(15, WorkspaceStore.Load().TamanhoDaFonte);
+            Assert.Equal(12, vm.TamanhoDaFonte);
+            Assert.Equal(12, WorkspaceStore.Load().TamanhoDaFonte);
             Tecla(Key.OemMinus, PhysicalKey.Minus);
-            Assert.Equal(14, vm.TamanhoDaFonte);
+            Assert.Equal(11, vm.TamanhoDaFonte);
             Tecla(Key.OemMinus, PhysicalKey.Minus, RawInputModifiers.Shift);
-            Assert.Equal(14, vm.TamanhoDaFonte);
+            Assert.Equal(11, vm.TamanhoDaFonte);
             Tecla(Key.D0, PhysicalKey.Digit0);
-            Assert.Equal(13, vm.TamanhoDaFonte);
+            Assert.Equal(10, vm.TamanhoDaFonte);
             for (var i = 0; i < 10; i++) Tecla(Key.Subtract, PhysicalKey.NumPadSubtract);
             Assert.Equal(8, vm.TamanhoDaFonte); // o mínimo das Preferências
 
@@ -2078,7 +2505,9 @@ public class JanelaTests : IDisposable
 
             Roda(1);
             Assert.Equal(9, vm.TamanhoDaFonte);
-            Assert.Equal(9, terminal.FontSize);
+            Assert.Equal(12, terminal.FontSize); // 9 pontos são 12 px
+            // texto em tons de cinza, como no Windows Terminal: o ClearType saía fino e com franjas
+            Assert.Equal(Avalonia.Media.TextRenderingMode.Antialias, Avalonia.Media.RenderOptions.GetTextRenderingMode(terminal.Children[0]));
             Roda(0.5);
             Assert.Equal(9, vm.TamanhoDaFonte);
             Roda(0.5);
@@ -2188,6 +2617,31 @@ public class JanelaTests : IDisposable
                 }
                 Foto(tela, "config-" + secao.ToLowerInvariant().Replace(' ', '-') + ".png");
             }
+
+            // horário limite errado não fecha: volta à seção dele com o erro
+            tela.Secao = "Claude Code";
+            Dispatcher.UIThread.RunJobs();
+            var horario = tela.GetVisualDescendants().OfType<TextBox>().Single(t => t.Watermark == "Ex.: 17:45");
+            var salvar = tela.GetVisualDescendants().OfType<Button>()
+                .Single(b => Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(b).OfType<TextBlock>().Any(t => t.Text == "Salvar"));
+            void Salvar() => salvar.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            horario.Text = "25:00";
+            Dispatcher.UIThread.RunJobs(); // o TextChanged do Avalonia chega depois, postado
+            tela.Secao = "Terminal";
+            Salvar();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tela.IsVisible);
+            Assert.Equal("Claude Code", tela.Secao);
+            var errado = tela.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Use hora e minuto, como 17:45.");
+            Assert.True(errado.IsVisible);
+            Foto(tela, "config-horario-errado.png");
+
+            horario.Text = "9:30";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(errado.IsVisible);
+            Salvar();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(tela.IsVisible);
         }
         finally
         {
@@ -3305,6 +3759,180 @@ public class JanelaTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Com a Sessão (5h) do plano em 86% ou mais, o Claude que trabalha é interrompido e recebe o
+    /// pedido de salvar a memória e parar, uma vez em cada janela de 5 horas. O parado, o abaixo
+    /// do limite e a resposta guardada de uma janela que já zerou não mexem em nada.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task ClaudePausadoNoLimiteDaSessao()
+    {
+        Montar();
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        try
+        {
+            janela.Show();
+            Dispatcher.UIThread.RunJobs();
+            var inicio = DateTime.Today.AddHours(12);
+            var agora = inicio;
+            vm.Relogio = () => agora;
+
+            var uso = "85.9";
+            var falhar = false;
+            var consultas = 0;
+            Transcript.Login(ContaDoClaude, agora.AddDays(1));
+            vm.LimitesDoPlano = new LimitesDoPlano(_ =>
+            {
+                consultas++;
+                return Task.FromResult(falhar
+                    ? new LimitesDoPlano.Resposta(429, "")
+                    : new LimitesDoPlano.Resposta(200, Transcript.Limites(agora).Replace("64.0", uso)));
+            }, Path.Combine(_raiz, "claude-stats"));
+
+            // o relógio da janela também confere: espera a conferência dele sair
+            async Task Conferir()
+            {
+                Assert.True(await Esperar(() => !vm.VendoLimite));
+                await vm.PausarNoLimiteAsync();
+                Assert.True(await Esperar(() => !vm.VendoLimite));
+            }
+
+            var financeiro = vm.Selecionado!;
+            await financeiro.IniciarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => financeiro.Sessao is { Pid: not null }));
+            var sessao = financeiro.Sessao!;
+            Assert.True(await Esperar(() => Tela(sessao).Contains(DeTeste.Prompt)), Tela(sessao));
+            int Pedidos() => Tela(sessao).Replace("\n", "").Split("chegou a 86%").Length - 1;
+
+            // parado no prompt não gasta: nem a conta é lida
+            sessao.Modelo.Send("echo pronto a> \"" + DeTeste.ArquivoDeEstado + "\"\r");
+            Assert.True(await Esperar(() => sessao.EsperaComando), "ficou em " + sessao.Estado);
+            await Conferir();
+            Assert.Equal(0, consultas);
+
+            // trabalhando, abaixo do limite
+            sessao.Modelo.Send("echo rodando b> \"" + DeTeste.ArquivoDeEstado + "\"\r");
+            Assert.True(await Esperar(() => sessao.Estado == EstadoDoTerminal.Rodando));
+            await Conferir();
+            Assert.Equal(1, consultas);
+            Assert.Null(sessao.PausadaNoLimite);
+
+            // no limite: interrompido, com o pedido digitado
+            agora = inicio.AddMinutes(3);
+            uso = "86.0";
+            await Conferir();
+            Assert.Equal(2, consultas);
+            Assert.Equal(agora, sessao.PausadaNoLimite);
+            Assert.True(await Esperar(() => Pedidos() == 1), Tela(sessao));
+
+            // continuar depois disso é com o usuário: na mesma janela, não interrompe de novo
+            agora = inicio.AddMinutes(10);
+            uso = "95.0";
+            await Conferir();
+            Assert.Equal(3, consultas);
+            await Task.Delay(700);
+            Assert.Equal(1, Pedidos());
+
+            // a conta não respondeu e a resposta guardada é da janela que já zerou: nada
+            agora = inicio.AddHours(4);
+            falhar = true;
+            await Conferir();
+            Assert.Equal(4, consultas);
+            Assert.Equal(inicio.AddMinutes(3), sessao.PausadaNoLimite);
+
+            // na janela seguinte, de novo
+            sessao.Modelo.Send(DeTeste.Limpar);
+            Assert.True(await Esperar(() => Pedidos() == 0), Tela(sessao));
+            agora = inicio.AddHours(4).AddMinutes(6);
+            falhar = false;
+            await Conferir();
+            Assert.Equal(5, consultas);
+            Assert.Equal(agora, sessao.PausadaNoLimite);
+            Assert.True(await Esperar(() => Pedidos() == 1), Tela(sessao));
+        }
+        finally
+        {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
+    }
+
+    /// <summary>
+    /// Com horário limite, o Claude aberto antes dele o recebe no prompt de sistema, e o que
+    /// trabalha quando ele chega é interrompido com o pedido de salvar a memória e parar. Só na
+    /// passagem: o que trabalha depois dele, e o Claude aberto depois, ficam como estão.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task ClaudePausadoNoHorarioLimite()
+    {
+        Assert.Equal(new TimeOnly(9, 30), MainViewModel.Horario(" 9:30 "));
+        Assert.Null(MainViewModel.Horario("25:00"));
+        Assert.Null(MainViewModel.Horario("17h45"));
+        Assert.Null(MainViewModel.Horario(""));
+
+        var ws = Montar();
+        ws.HorarioLimite = "17:45";
+        WorkspaceStore.Save(ws);
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        try
+        {
+            janela.Show();
+            Dispatcher.UIThread.RunJobs();
+            var hoje = DateTime.Today;
+            var agora = hoje.AddHours(17).AddMinutes(40);
+            vm.Relogio = () => agora;
+            static string Linha(TerminalSessao s) => Tela(s).Replace("\n", "");
+
+            // aberto antes do horário: o eco no lugar do Claude mostra a instrução
+            var financeiro = Projeto(vm, "Financeiro");
+            await financeiro.IniciarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => financeiro.Sessao is { Pid: not null }));
+            var sessao = financeiro.Sessao!;
+            Assert.True(await Esperar(() => Linha(sessao).Contains("17:45, hora local")), Tela(sessao));
+            Assert.Contains("--append-system-prompt", Linha(sessao));
+            int Pedidos() => Linha(sessao).Split("limite (17:45)").Length - 1;
+
+            // trabalhando antes do horário
+            sessao.Modelo.Send("echo rodando b> \"" + DeTeste.ArquivoDeEstado + "\"\r");
+            Assert.True(await Esperar(() => sessao.Estado == EstadoDoTerminal.Rodando));
+            await vm.PausarNoHorarioAsync();
+            await Task.Delay(700);
+            Assert.Equal(0, Pedidos());
+
+            // o horário chega com ele trabalhando: interrompido, com o pedido digitado
+            agora = hoje.AddHours(17).AddMinutes(45);
+            await vm.PausarNoHorarioAsync();
+            Assert.True(await Esperar(() => Pedidos() == 1), Tela(sessao));
+
+            // depois do horário, o Claude que sobe não recebe limite, e trabalhar é com o usuário
+            agora = hoje.AddHours(17).AddMinutes(50);
+            var notas = Projeto(vm, "Notas");
+            await notas.IniciarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => notas.Sessao is { Pid: not null }));
+            Assert.True(await Esperar(() => Tela(notas.Sessao!).Contains(DeTeste.Prompt)), Tela(notas.Sessao!));
+            Assert.DoesNotContain("--append-system-prompt", Linha(notas.Sessao!));
+            await vm.PausarNoHorarioAsync();
+            await Task.Delay(700);
+            Assert.Equal(1, Pedidos());
+
+            // no dia seguinte, de novo
+            sessao.Modelo.Send(DeTeste.Limpar);
+            Assert.True(await Esperar(() => Pedidos() == 0), Tela(sessao));
+            agora = hoje.AddDays(1).AddHours(17).AddMinutes(44);
+            await vm.PausarNoHorarioAsync();
+            agora = hoje.AddDays(1).AddHours(17).AddMinutes(46);
+            await vm.PausarNoHorarioAsync();
+            Assert.True(await Esperar(() => Pedidos() == 1), Tela(sessao));
+        }
+        finally
+        {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
+    }
+
     private static Release ReleaseDe(string tag) => new()
     {
         Tag = tag,
@@ -3483,6 +4111,8 @@ public class JanelaTests : IDisposable
             var antes = NoMeio(aba);
             Assert.True(await Esperar(() => BotaoEm(Meio(aba)) == aba), $"antes: {antes} | depois: {NoMeio(aba)}");
             Assert.Same(consumo, BotaoEm(Meio(consumo)));
+            var agentes = janela.FindControl<Button>("BotaoDosAgentes")!;
+            Assert.Same(agentes, BotaoEm(Meio(agentes)));
 
             // os vãos são o fundo: ao lado de Sessões, depois da última aba (a rolagem das abas não
             // tem fundo que tape) e o vão que sempre sobra antes das pílulas do canto
@@ -3794,6 +4424,172 @@ public class JanelaTests : IDisposable
         }
     }
 
+    // a janela também lê sozinha (a cada 2 s, ao trocar de projeto): espera essa sair e lê de novo
+    private static async Task LerAgentes(MainViewModel vm)
+    {
+        Assert.True(await Esperar(() => !vm.LendoAgentes));
+        await vm.LerAgentesAsync(forcar: true);
+        Assert.True(await Esperar(() => !vm.LendoAgentes));
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>
+    /// O cartão dos agentes ao lado do terminal (nota do GNotas, 18/12/2026): a pílula do canto o abre
+    /// e fecha e a escolha fica gravada. Com o projeto parado mostra os agentes da última conversa;
+    /// com o Claude aberto, os da conversa da aba, na ordem, com o tipo na cor e o estado no anel. O
+    /// agente que roda tem o fio animado, e a linha dele continua a mesma quando ele termina.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task CartaoDosAgentesAoLadoDoTerminal()
+    {
+        Montar();
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        try
+        {
+            janela.Show();
+            Dispatcher.UIThread.RunJobs();
+            var agora = DateTime.Now;
+
+            static string Iso(DateTime d) => d.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+            static string Pedido(DateTime q) =>
+                "{\"parentUuid\":null,\"isSidechain\":true,\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"faça\"},\"timestamp\":\"" + Iso(q) + "\"}";
+            static string Ferramenta(DateTime q, string nome) =>
+                "{\"parentUuid\":\"p\",\"isSidechain\":true,\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"name\":\"" + nome +
+                "\",\"input\":{}}]},\"type\":\"assistant\",\"timestamp\":\"" + Iso(q) + "\"}";
+            string Agente(string sessao, string id, string meta, params string[] linhas)
+            {
+                var dir = AgentesDoClaude.Pasta(ContaDoClaude, Financeiro, sessao);
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, $"agent-{id}.jsonl"), string.Concat(linhas.Select(l => l + "\n")));
+                File.WriteAllText(Path.Combine(dir, $"agent-{id}.meta.json"), meta);
+                return Path.Combine(dir, $"agent-{id}.meta.json");
+            }
+
+            // a última conversa do Financeiro chamou um Explore, que terminou, e um auditor, parado no Ctrl+C
+            var conversas = Path.Combine(ContaDoClaude, "projects", SessoesDoClaude.Chave(Financeiro));
+            Directory.CreateDirectory(conversas);
+            File.WriteAllText(Path.Combine(conversas, "antiga.jsonl"), Transcript.Pergunta + "\n");
+            Agente("antiga", "auditor", """{"agentType":"auditor","isBuiltIn":false,"description":"Esteira: auditor","model":"claude-fable-5-2","stoppedByUser":true}""",
+                Pedido(agora.AddMinutes(-30)));
+            Agente("antiga", "explore", """{"agentType":"Explore","isBuiltIn":true,"description":"Procura os hooks","model":"claude-opus-5-5","finished":true}""",
+                Pedido(agora.AddMinutes(-40)), Ferramenta(agora.AddMinutes(-39), "Grep"));
+            // o fim é a última gravação do diário
+            File.SetLastWriteTime(Path.Combine(AgentesDoClaude.Pasta(ContaDoClaude, Financeiro, "antiga"), "agent-explore.jsonl"),
+                agora.AddMinutes(-39));
+
+            var cartao = janela.FindControl<Border>("CartaoDosAgentes")!;
+            var botao = janela.FindControl<Button>("BotaoDosAgentes")!;
+            List<string?> Textos() => cartao.GetVisualDescendants().OfType<TextBlock>()
+                .Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+            Border CartaoDo(int i) => cartao.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("agente")).ElementAt(i);
+            Avalonia.Controls.Shapes.Ellipse Anel(int i) => CartaoDo(i).GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Single();
+            Avalonia.Controls.Shapes.Ellipse AnelDoClaude() => cartao.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().First(e => e.DataContext is MainViewModel);
+            Avalonia.Controls.Shapes.Line Fio(int i) => cartao.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().ElementAt(i);
+            TextBlock Tipo(string tipo) => cartao.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == tipo);
+
+            // fechado até pedir: nada é lido
+            Assert.False(cartao.IsVisible);
+            Assert.False(vm.AgentesVisivel);
+            Assert.DoesNotContain("destacado", botao.Classes);
+            Assert.Equal(24, botao.Bounds.Height);
+            await vm.LerAgentesAsync(forcar: true);
+            Assert.Empty(vm.Agentes.Linhas);
+
+            // aberto com o projeto parado: os da última conversa, na ordem em que começaram
+            var financeiro = vm.Selecionado!;
+            vm.AlternarAgentesCommand.Execute(null);
+            await LerAgentes(vm);
+            Assert.True(cartao.IsVisible);
+            Assert.Contains("destacado", botao.Classes);
+            Assert.True(WorkspaceStore.Load().Agentes);
+            Assert.Equal(new[] { "explore", "auditor" }, vm.Agentes.Linhas.Select(l => l.Id));
+
+            var textos = Textos();
+            foreach (var texto in new[]
+                     {
+                         "Agentes", "2 agentes", "Claude", "última conversa",
+                         "Explore", "opus-5-5", "Procura os hooks", "auditor", "fable-5-2", "Esteira: auditor",
+                     })
+                Assert.Contains(texto, textos);
+            Assert.EndsWith(" · 1 min · 1 passo", vm.Agentes.Linhas[0].Andamento);
+            Assert.Contains("concluido", Anel(0).Classes);
+            Assert.DoesNotContain("concluido", Anel(1).Classes);
+            Assert.DoesNotContain("rodando", Anel(1).Classes);
+            Assert.Contains("azul", Tipo("Explore").Classes);
+            Assert.Contains("amarelo", Tipo("auditor").Classes);
+            Assert.DoesNotContain("rodando", Fio(0).Classes);
+            // sem o Claude na aba, o nó dele não tem anel de estado
+            Assert.False(AnelDoClaude().IsVisible);
+
+            // o Claude sobe na aba: a conversa dele, que ainda não existe
+            await financeiro.IniciarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => financeiro.Sessao is { Pid: not null }));
+            var pid = financeiro.Sessao!.Pid!.Value;
+            await LerAgentes(vm);
+            Assert.True(AnelDoClaude().IsVisible);
+            Assert.Contains("conversa da aba", Textos());
+            Assert.Contains("O Claude ainda não começou a conversa.", Textos());
+            Assert.Empty(vm.Agentes.Linhas);
+
+            // ela chama um Plan, que roda: o anel gira, o contorno acende e o fio anda
+            Directory.CreateDirectory(Path.Combine(ContaDoClaude, "sessions"));
+            File.WriteAllText(Path.Combine(ContaDoClaude, "sessions", pid + ".json"),
+                $$"""{"pid":{{pid}},"sessionId":"nova","cwd":{{Json(Financeiro)}}}""");
+            var meta = Agente("nova", "plan", """{"agentType":"Plan","isBuiltIn":true,"description":"Plano Fable: painel","model":"fable"}""",
+                Pedido(agora.AddMinutes(-2)), Ferramenta(agora.AddMinutes(-1), "Read"));
+            await LerAgentes(vm);
+            var linha = Assert.Single(vm.Agentes.Linhas);
+            Assert.True(linha.Rodando);
+            Assert.EndsWith(" · 1 passo · Read", linha.Andamento);
+            Assert.Contains("1 de 1 rodando", Textos());
+            Assert.Contains("roxo", Tipo("Plan").Classes);
+            Assert.Contains("rodando", Anel(0).Classes);
+            Assert.Contains("rodando", CartaoDo(0).Classes);
+            Assert.Contains("rodando", Fio(0).Classes);
+            Assert.True(CartaoDo(0).Bounds.Width > 200, "largura " + CartaoDo(0).Bounds.Width);
+            Foto(janela, "agentes.png");
+
+            // terminou: a mesma linha, sem recomeçar a animação de ninguém, agora concluída
+            File.WriteAllText(meta, """{"agentType":"Plan","isBuiltIn":true,"description":"Plano Fable: painel","model":"fable","finished":true}""");
+            File.SetLastWriteTimeUtc(meta, DateTime.UtcNow.AddSeconds(5));
+            await LerAgentes(vm);
+            Assert.Same(linha, Assert.Single(vm.Agentes.Linhas));
+            Assert.True(linha.Concluido);
+            Assert.Contains("concluido", Anel(0).Classes);
+            Assert.DoesNotContain("rodando", Fio(0).Classes);
+            Assert.Contains("1 agente", Textos());
+
+            // o Claude sai sozinho: a volta seguinte do relógio já mostra a última conversa, sem esperar o minuto
+            financeiro.Sessao!.Modelo.Send("exit\r");
+            Assert.True(await Esperar(() => financeiro.Sessao!.Encerrada));
+            Assert.True(await Esperar(() => !vm.LendoAgentes));
+            await vm.LerAgentesAsync();
+            Assert.True(await Esperar(() => !vm.LendoAgentes));
+            Assert.Contains("última conversa", Textos());
+            Assert.Equal(new[] { "explore", "auditor" }, vm.Agentes.Linhas.Select(l => l.Id));
+
+            // outro projeto à vista: o cartão é dele, e sem conversa diz isso
+            vm.Ver(Projeto(vm, "Notas"));
+            await LerAgentes(vm);
+            Assert.Empty(vm.Agentes.Linhas);
+            Assert.Contains("Nenhuma conversa neste projeto.", Textos());
+            Assert.Contains("última conversa", Textos());
+
+            // fechado, some e fica gravado
+            vm.AlternarAgentesCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(cartao.IsVisible);
+            Assert.DoesNotContain("destacado", botao.Classes);
+            Assert.False(WorkspaceStore.Load().Agentes);
+        }
+        finally
+        {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
+    }
+
     /// <summary>
     /// O rodapé da árvore é o do GNotas: só a engrenagem das configurações, à esquerda e sem fundo;
     /// a versão fica no Sobre delas. Com versão nova, ao lado dela, a pílula verde do convite.
@@ -3840,6 +4636,55 @@ public class JanelaTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(Hex("#241F9D55"), Cor(fundo.Background));
             Assert.Equal(1, botao.Opacity);
+        }
+        finally
+        {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
+    }
+
+    /// <summary>
+    /// A dica dos botões do rodapé abre em cima deles, nunca por cima: no pé da tela, a do
+    /// Avalonia (no ponteiro, 20 px abaixo) não cabe, vira para cima sem desfazer os 20 px e
+    /// cobre o ponteiro. O clique ia para a dica, e a engrenagem "às vezes" não abria.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task DicaDoRodapeNaoCobreOBotao()
+    {
+        Montar();
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        try
+        {
+            janela.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            // como a do usuário: a janela 4 px acima do pé da área de trabalho
+            var area = janela.Screens.Primary!.WorkingArea;
+            janela.Position = new PixelPoint(area.X + 100, area.Bottom - (int)janela.Bounds.Height - 4);
+            vm.AtualizacaoTag = "1.0.0.18";
+            Dispatcher.UIThread.RunJobs();
+
+            // a dica que o Avalonia criou para o botão, e onde ela abriu na tela
+            var daDica = (AvaloniaProperty)typeof(ToolTip).GetField("ToolTipProperty",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+            foreach (var nome in new[] { "BotaoDasConfiguracoes", "BotaoDoRodape" })
+            {
+                var botao = janela.FindControl<Button>(nome)!;
+                var meio = botao.TranslatePoint(new Point(botao.Bounds.Width / 2, botao.Bounds.Height / 2), janela)!.Value;
+                janela.MouseMove(meio);
+                Assert.True(await Esperar(() => ToolTip.GetIsOpen(botao)), nome);
+
+                var aberta = (ToolTip)botao.GetValue(daDica)!;
+                var dica = new PixelRect(aberta.PointToScreen(default), PixelSize.FromSize(aberta.Bounds.Size, 1));
+                var naTela = new PixelRect(botao.PointToScreen(default), PixelSize.FromSize(botao.Bounds.Size, 1));
+                Assert.True(dica.Bottom <= naTela.Y && dica.Bottom >= naTela.Y - 10 && dica.X == naTela.X,
+                    $"{nome}: dica em {dica}, botão em {naTela}");
+
+                janela.MouseMove(new Point(meio.X, 100));
+                Assert.True(await Esperar(() => !ToolTip.GetIsOpen(botao)), nome);
+            }
         }
         finally
         {

@@ -77,6 +77,8 @@ public partial class TerminalControl : Grid
         _scrollBarColumn = ColumnDefinitions[1];
 
         _surface = new TerminalSurface(this);
+        // GTerm: texto em tons de cinza, como no Windows Terminal; o ClearType padrão saía fino e com franjas coloridas
+        RenderOptions.SetTextRenderingMode(_surface, TextRenderingMode.Antialias);
         SetColumn(_surface, 0);
         Children.Add(_surface);
 
@@ -296,6 +298,13 @@ public partial class TerminalControl : Grid
             CalculateTextSize();
             ClearFormattedTextCache();
             ResizeModelToViewport();
+            _surface.InvalidateVisual();
+        }
+
+        // GTerm: o fundo padrão também é a cor do texto inverso, guardado pronto no cache
+        if (change.Property == DefaultBackgroundProperty)
+        {
+            ClearFormattedTextCache();
             _surface.InvalidateVisual();
         }
     }
@@ -1584,9 +1593,9 @@ public partial class TerminalControl : Grid
                         Alinhar(largura * (run.StartColumn + run.CellWidth)) - esquerda,
                         alturaDaLinha);
                     // GRepos: célula sem cor própria fica com o fundo já pintado acima
-                    if (owner.DefaultBackground is null || (run.BackgroundColor != 256 && run.BackgroundColor != 257))
+                    if (owner.DefaultBackground is null || run.BackgroundColor != 257)
                     {
-                        context.FillRectangle(owner.ResolveColorBrush(run.BackgroundColor, isForeground: false), runRect);
+                        context.FillRectangle(owner.ResolveColorBrush(run.BackgroundColor), runRect);
                     }
 
                     if (run.Blocos)
@@ -1776,15 +1785,15 @@ public partial class TerminalControl : Grid
         }
 
         var attribute = cell.Attributes;
-        var fg = attribute.GetFgColor();
-        var bg = attribute.GetBgColor();
+        var fg = TerminalControlModel.CorDoTexto(attribute);
+        var bg = TerminalControlModel.CorDoFundo(attribute);
         if (attribute.IsInverse())
         {
             (fg, bg) = (bg, fg);
         }
 
-        if (ResolveColorBrush(fg, isForeground: true) is not ISolidColorBrush foregroundBrush ||
-            ResolveColorBrush(bg, isForeground: false) is not ISolidColorBrush backgroundBrush)
+        if (ResolveColorBrush(fg) is not ISolidColorBrush foregroundBrush ||
+            ResolveColorBrush(bg) is not ISolidColorBrush backgroundBrush)
         {
             return false;
         }
@@ -1826,11 +1835,19 @@ public partial class TerminalControl : Grid
         return FallbackXtermPalette[xtermColor];
     }
 
-    private Brush ResolveColorBrush(int color, bool isForeground)
+    // GTerm: no XTerm.NET 256 é a cor padrão do texto e 257 a do fundo. No vídeo inverso
+    // (SGR 7) elas trocam de lugar e cada uma continua sendo ela: o oh-my-posh abre o prompt
+    // com um triângulo (U+E0B0) inverso de fundo padrão, que saía branco
+    private IBrush ResolveColorBrush(int color)
     {
-        if (color == 256 || color == 257)
+        if (color == 256)
         {
-            return ResolvePaletteBrush(isForeground ? 15 : 0);
+            return ResolvePaletteBrush(15);
+        }
+
+        if (color == 257)
+        {
+            return DefaultBackground ?? ResolvePaletteBrush(0);
         }
 
         if (color is >= 0 and <= 255)
@@ -1848,7 +1865,7 @@ public partial class TerminalControl : Grid
     // o Claude Code escreve a sugestão que o Tab completa
     private IBrush ResolveForegroundBrush(ViewportTextRun run)
     {
-        var brush = ResolveColorBrush(run.ForegroundColor, isForeground: true);
+        var brush = ResolveColorBrush(run.ForegroundColor);
         return run.Fosco && brush is ISolidColorBrush solido
             ? new SolidColorBrush(solido.Color, solido.Opacity * 0.5)
             : brush;

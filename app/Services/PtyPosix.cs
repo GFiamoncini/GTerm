@@ -117,6 +117,16 @@ public sealed class PtyPosix : IPseudoconsole
         finally { Sair(); }
     }
 
+    /// <summary>
+    /// O SIGKILL só no processo, como o <c>TerminateProcess</c> do <see cref="ConPty"/>: o
+    /// resto do grupo recebe do sistema o SIGHUP de quando o líder da sessão sai, como numa
+    /// saída normal, e o <see cref="Esperar"/> avisa o fim.
+    /// </summary>
+    public void Encerrar()
+    {
+        if (!_encerrado && !_descartado) kill(Pid, SIGKILL);
+    }
+
     public void Dispose()
     {
         if (_descartado) return;

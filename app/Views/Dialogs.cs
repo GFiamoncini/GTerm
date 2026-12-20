@@ -284,6 +284,8 @@ public sealed class ConfiguracoesWindow : DialogWindow
     private readonly NumericUpDown _tamanho;
     private readonly TextBox _painel;
     private readonly CheckBox _avisar;
+    private readonly TextBox _horario;
+    private readonly TextBlock _horarioErrado;
 
     /// <param name="vm">O da janela: a versão e a atualização do Sobre, e a pasta do GNotas. Null nos testes da tela.</param>
     public ConfiguracoesWindow(Preferencias atuais, IReadOnlyList<string> contas, MainViewModel? vm = null, string? secao = null)
@@ -333,6 +335,22 @@ public sealed class ConfiguracoesWindow : DialogWindow
             Content = "Avisar quando um projeto fora da vista terminar ou esperar por mim",
             IsChecked = atuais.Avisar,
         };
+        _horario = new TextBox
+        {
+            Text = atuais.Horario,
+            Watermark = "Ex.: 17:45",
+            Width = 130,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        _horarioErrado = new TextBlock
+        {
+            Text = "Use hora e minuto, como 17:45.",
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            Classes = { "vermelho" },
+            IsVisible = false,
+        };
+        _horario.TextChanged += (_, _) => _horarioErrado.IsVisible = false;
 
         _lista = new ListBox { Classes = { "secoes" }, ItemsSource = Secoes, Margin = new Thickness(0, 6, 10, 0) };
         _lista.ItemTemplate = new FuncDataTemplate<string>((s, _) => new StackPanel
@@ -357,11 +375,24 @@ public sealed class ConfiguracoesWindow : DialogWindow
         var cancelar = Btn("Cancelar");
         var salvar = Btn("Salvar", true);
         cancelar.Click += (_, _) => Close(null);
-        salvar.Click += (_, _) => Close(new Preferencias(
-            (_fonte.Text ?? "").Trim(),
-            (double)(_tamanho.Value ?? (decimal)atuais.Tamanho),
-            (_painel.Text ?? "").Trim(),
-            _avisar.IsChecked == true));
+        salvar.Click += (_, _) =>
+        {
+            // hora errada não vira "sem limite" calada: a seção mostra o erro e a janela fica
+            var horario = (_horario.Text ?? "").Trim();
+            if (horario.Length > 0 && MainViewModel.Horario(horario) is null)
+            {
+                Secao = "Claude Code";
+                _horarioErrado.IsVisible = true;
+                _horario.Focus();
+                return;
+            }
+            Close(new Preferencias(
+                (_fonte.Text ?? "").Trim(),
+                (double)(_tamanho.Value ?? (decimal)atuais.Tamanho),
+                (_painel.Text ?? "").Trim(),
+                _avisar.IsChecked == true,
+                horario));
+        };
         var rodape = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -403,7 +434,7 @@ public sealed class ConfiguracoesWindow : DialogWindow
             {
                 "Terminal" => Pagina("Terminal",
                     Campo("Fonte", _fonte, "Para os ícones do prompt aparecerem, escolha uma Nerd Font. Em branco, usa a padrão."),
-                    Campo("Tamanho", _tamanho, "Também muda com Ctrl+= e Ctrl+- (ou Ctrl+roda) em cima do terminal; Ctrl+0 volta ao padrão."),
+                    Campo("Tamanho", _tamanho, "Em pontos, como no Windows Terminal. Também muda com Ctrl+= e Ctrl+- (ou Ctrl+roda) em cima do terminal; Ctrl+0 volta ao padrão."),
                     Campo("Painel lateral", _painel, "Um script de PowerShell, que roda na pasta e na conta do projeto, sem carregar o perfil. " +
                                                      "Em branco, o botão do painel some.")),
                 "Avisos" => Pagina("Avisos",
@@ -455,7 +486,12 @@ public sealed class ConfiguracoesWindow : DialogWindow
             Campo("Contas", contas,
                 "Instala hooks no settings.json da conta para o ponto das abas e da árvore mostrar o estado real do Claude: " +
                 "rodando, esperando por você ou concluído. Vale para as sessões abertas depois. Uma cópia do arquivo original " +
-                "fica ao lado dele (settings.json.antes-do-gterm)."));
+                "fica ao lado dele (settings.json.antes-do-gterm)."),
+            Campo("Horário limite", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _horario, _horarioErrado } },
+                "O Claude aberto antes dele fica sabendo: antes de começar uma melhoria ou correção, estima se ela cabe até lá e, " +
+                "se não couber, faz até onde der, salva na memória o andamento e para. Quando o horário chega, o Claude que ainda " +
+                "estiver trabalhando é interrompido e recebe o pedido de salvar e parar. O que você mandar fazer depois dele não é " +
+                "interrompido. Em branco, sem limite."));
     }
 
     private Control DoGNotas()

@@ -22,6 +22,12 @@ public interface IPseudoconsole : IDisposable
     void Escrever(byte[] dados);
 
     void Redimensionar(int colunas, int linhas);
+
+    /// <summary>
+    /// Encerra o processo à força, sem fechar o terminal: o que ele escreveu continua na
+    /// tela, e o <see cref="Encerrou"/> dispara como numa saída normal.
+    /// </summary>
+    void Encerrar();
 }
 
 public static class Pseudoconsole

@@ -21,8 +21,15 @@ public static class Glifos
     public const string Painel = "";
     public const string Terminal = "";
 
+    // onde fica o segundo terminal (DockBottom e DockRight)
+    public const string Embaixo = "";
+    public const string AoLado = "";
+
     // o cartão do consumo do Claude, ao lado do terminal (AreaChart)
     public const string Consumo = "";
+
+    // o cartão dos agentes da conversa, ao lado do terminal, e o agente sem glifo próprio (Robot)
+    public const string Agentes = "\uE99A";
 
     // a árvore: modos, estrela, setas e marcas
     public const string Projetos = "";

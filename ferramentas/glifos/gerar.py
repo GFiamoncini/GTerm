@@ -67,9 +67,12 @@ GLIFOS = {
     0xE8F4: "folder_add_20_regular",            # NewFolder
     0xE8FD: "text_bullet_list_ltr_20_regular",  # BulletedList
     0xE90C: "panel_left_20_regular",            # DockLeft
+    0xE90D: "panel_right_20_regular",           # DockRight
+    0xE90E: "panel_bottom_20_regular",          # DockBottom
     0xE90F: "wrench_20_regular",                # Repair
     0xE943: "braces_20_regular",                # Code
     0xE946: "info_20_regular",                  # Info
+    0xE99A: "bot_20_regular",                   # Robot
     0xE9D2: "data_area_20_regular",             # AreaChart
     0xEA8F: "alert_20_regular",                 # Ringer
     0xED1A: "eye_off_20_regular",               # Hide
