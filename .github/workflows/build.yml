@@ -141,7 +141,14 @@ jobs:
       # xunit: shells, pseudoconsole, hooks do Claude e a janela headless, que
       # desenha de verdade (Skia): é o que pega erro de binding.
       - name: Testes
-        run: dotnet test -c Release --nologo
+        run: |
+          dotnet test -c Release --nologo | Tee-Object -FilePath "$env:RUNNER_TEMP/testes.txt"
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          # os testes que falharam, na página da execução: o log inteiro pede login
+          $falhas = (Select-String -Path "$env:RUNNER_TEMP/testes.txt" -Pattern '^\s+Failed \S' -Context 0, 14 |
+              ForEach-Object { $_.Line; $_.Context.PostContext }) -join "`n"
+          Write-Output ('::error title=Testes::' + $falhas.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))
+          exit 1
 
       # Cada publish em um passo próprio: num passo de várias linhas o pwsh só
       # olha o código de saída do último comando, e uma falha no meio passaria.
