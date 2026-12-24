@@ -1,3 +1,6 @@
+## 1.0.0.50 — 24/12/2026
+- Os botões Compactar e Code review, no cabeçalho do terminal, dizem por que estão desligados quando os avisos do Claude Code não estão instalados: a dica aponta Configurações → Claude Code, onde eles se instalam, e depois é só abrir o Claude de novo. Antes a dica mandava esperar o Claude parar, e sem os avisos os dois nunca acendiam.
+
 ## 1.0.0.49 — 20/12/2026
 - **No Linux, o Claude abre como o cia daqui**: quando não retoma a sessão de hoje, abre uma sessão nova sem skill nenhuma. Antes ele abria na /delphi-writer, que não existe nesta máquina. No Windows, a sessão nova abre no /retomar em todos os projetos.
 - **Sem o que era de Delphi**: saíram os botões Pedido do Mantis e Pull request (no cabeçalho do terminal, no quadro do projeto e no menu do clique direito), o número do pedido nos recentes e o ícone de Delphi na árvore. As pastas com projeto Delphi aparecem como pasta comum, e a D:\Projetos\DBISAM deixa de ser uma base padrão no Windows.
