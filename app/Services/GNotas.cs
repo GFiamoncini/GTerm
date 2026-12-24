@@ -81,18 +81,24 @@ public static class GNotas
 
     /// <summary>
     /// A nota do projeto no caderno Projetos, pelo nome da pasta dele, sem diferença de
-    /// maiúsculas (Windock.md é a do WinDock). Null sem caderno ou sem nota.
+    /// maiúsculas (Windock.md é a do WinDock). O caderno fica na raiz ou dentro de outro
+    /// (Linux/Projetos); com a nota nos dois, vale a da raiz. Null sem caderno ou sem nota.
     /// </summary>
     public static string? NotaDo(string? pastaDasNotas, string projeto)
     {
         if (pastaDasNotas is null) return null;
-        var caderno = Path.Combine(pastaDasNotas, Caderno);
         try
         {
-            return Directory.Exists(caderno)
-                ? Directory.EnumerateFiles(caderno, "*.md").FirstOrDefault(f =>
-                    string.Equals(Path.GetFileNameWithoutExtension(f), projeto, StringComparison.OrdinalIgnoreCase))
-                : null;
+            // as pastas com ponto (.lixeira, .git) não são cadernos
+            return Directory.EnumerateDirectories(pastaDasNotas)
+                .Where(d => !Path.GetFileName(d).StartsWith('.'))
+                .Order(StringComparer.Ordinal)
+                .Prepend(pastaDasNotas)
+                .Select(d => Path.Combine(d, Caderno))
+                .Where(Directory.Exists)
+                .SelectMany(c => Directory.EnumerateFiles(c, "*.md"))
+                .FirstOrDefault(f =>
+                    string.Equals(Path.GetFileNameWithoutExtension(f), projeto, StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

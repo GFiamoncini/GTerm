@@ -315,7 +315,7 @@ e por isso confirma antes.
   dali fecha as Configurações antes: a pergunta é da janela principal.
 - **GNotas** — o caderno Projetos do GNotas (`D:\Projetos\Private\GNotas`) é onde o usuário
   junta o que falta em cada programa (pedido de 18/11/2026): uma nota com o nome da pasta do
-  projeto (`Projetos\GTerm.md`), com `## Melhorias` e `## Bugs`, um item por linha `- ` na
+  projeto (`Projetos\GTerm.md`, na raiz ou dentro de outro caderno, `Linux/Projetos`), com `## Melhorias` e `## Bugs`, um item por linha `- ` na
   margem, e as imagens na galeria do GNotas (`anexos`), não mais numa pasta `EVs`. Feito, o
   item ganha `✅` no começo e as imagens dele saem da galeria. `Services/GNotas.cs` acha a pasta
   (`PastaDasNotas` do `%LOCALAPPDATA%\GNotas\config.json`, no Linux a do LNotas, em

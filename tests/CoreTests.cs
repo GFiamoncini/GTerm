@@ -902,6 +902,20 @@ public class CiaTests : IDisposable
             Assert.Null(GNotas.NotaDo(null, "WinDock"));
             Assert.Null(GNotas.NotaDo(Path.Combine(pasta, "nao-existe"), "WinDock"));
 
+            // o caderno dentro de outro também vale; o da raiz vem antes, e a lixeira nunca
+            string Dentro(string caderno, string nome)
+            {
+                var d = Directory.CreateDirectory(Path.Combine(pasta, caderno, GNotas.Caderno)).FullName;
+                File.WriteAllText(Path.Combine(d, nome), "- Um\n");
+                return Path.Combine(d, nome);
+            }
+            Dentro(".lixeira", "LTerm.md");
+            Assert.Null(GNotas.NotaDo(pasta, "LTerm"));
+            var noLinux = Dentro("Linux", "LTerm.md");
+            Dentro("Linux", "Windock.md");
+            Assert.Equal(noLinux, GNotas.NotaDo(pasta, "LTerm"));
+            Assert.Equal(arquivo, GNotas.NotaDo(pasta, "WinDock"));
+
             var nota = GNotas.Ler(arquivo)!;
             Assert.Equal(1, nota.Pendentes);
             Assert.Equal(1, nota.Feitos);
