@@ -86,6 +86,10 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "versão: $versao"
 
+      # o sh dos testes é o do Fedora, o bash; o do Ubuntu é o dash, sem edição de linha
+      - name: sh como no Fedora
+        run: sudo ln -sf bash /bin/sh
+
       # os mesmos testes do Windows, com os do pty do Linux
       - name: Testes
         run: dotnet test -c Release --nologo

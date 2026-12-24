@@ -649,7 +649,8 @@ public sealed partial class MainViewModel : ObservableObject
     // sistema: sem nenhuma da lista o Avalonia caía na Inter, e o cursor se afastava do
     // texto a cada letra (ver o CalculateTextSize do TerminalControl)
     public const string FontePadrao = "CaskaydiaCove NFM,CaskaydiaMono Nerd Font,JetBrainsMono NFM,Cascadia Mono,Consolas," +
-        "CaskaydiaCove Nerd Font Mono,JetBrainsMono Nerd Font Mono,FiraCode Nerd Font Mono,monospace";
+        "CaskaydiaCove Nerd Font Mono,JetBrainsMono Nerd Font Mono,FiraCode Nerd Font Mono,monospace," +
+        "DejaVu Sans Mono,Liberation Mono"; // no Ubuntu o Avalonia não acha a "monospace"
 
     /// <summary>Segundos terminais abertos, um por projeto; também só aparece o do selecionado.</summary>
     public ObservableCollection<TerminalSessao> Auxiliares { get; } = new();
