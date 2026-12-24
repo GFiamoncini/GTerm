@@ -3670,6 +3670,32 @@ public class JanelaTests : IDisposable
     }
 
     /// <summary>
+    /// Sem os hooks na conta, o Compactar e o Code review não acendem nunca: a dica dos dois diz
+    /// por quê e onde instalar, em vez de mandar esperar o Claude parar.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task SemOsHooksADicaDizOndeInstalar()
+    {
+        Montar();
+        var vm = new MainViewModel(new Dialogos());
+        var financeiro = Projeto(vm, "Financeiro");
+        financeiro.Projeto.Conta = ContaDoClaude; // a do teste, não o settings.json do usuário
+        Directory.CreateDirectory(ContaDoClaude);
+        File.WriteAllText(Path.Combine(ContaDoClaude, "settings.json"), """{ "model": "opus" }""");
+
+        await vm.LerAvisosDoClaudeAsync(financeiro);
+        Assert.True(financeiro.SemAvisosDoClaude);
+        Assert.Contains("Configurações → Claude Code", financeiro.DicaDoCompactar);
+        Assert.Contains("Configurações → Claude Code", financeiro.DicaDaRevisao);
+
+        ClaudeHooks.Instalar(ContaDoClaude, "/opt/GTerm/GTerm");
+        await vm.LerAvisosDoClaudeAsync(financeiro);
+        Assert.False(financeiro.SemAvisosDoClaude);
+        Assert.StartsWith("Manda o /compact", financeiro.DicaDoCompactar);
+        Assert.StartsWith("Manda o /code-review", financeiro.DicaDaRevisao);
+    }
+
+    /// <summary>
     /// O botão Compactar só vale com o Claude parado, o que só os hooks dizem: esmaecido na
     /// subida, enquanto ele trabalha e até o aviso do fim da compactação. O que estava escrito
     /// na entrada sai antes do comando, e o clique não interrompe nada que não devia.
@@ -3693,6 +3719,7 @@ public class JanelaTests : IDisposable
             var botao = janela.GetVisualDescendants().OfType<Button>()
                 .Single(b => b.IsEffectivelyVisible && ReferenceEquals(b.Command, financeiro.CompactarCommand));
             Assert.Equal(24, botao.Bounds.Height);
+            Assert.Equal(financeiro.DicaDoCompactar, ToolTip.GetTip(botao));
 
             // sem o aviso de que o Claude subiu, nada: o Ctrl+C no meio da subida o derrubaria
             Dispatcher.UIThread.RunJobs();

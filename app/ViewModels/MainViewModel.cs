@@ -523,6 +523,24 @@ public sealed partial class ProjetoViewModel : ObservableObject
 
     private bool PodeCompactar() => Sessao?.EsperaComando == true;
 
+    /// <summary>
+    /// Os avisos do GTerm (hooks) faltam no settings.json da conta do projeto. Sem eles o Claude
+    /// nunca diz que está parado, e o Compactar e o Code review não acendem nunca: a dica dos
+    /// dois diz por quê, em vez de mandar esperar. Relido quando a aba vem para a frente e ao
+    /// fechar as Configurações, onde eles se instalam.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DicaDoCompactar), nameof(DicaDaRevisao))]
+    private bool _semAvisosDoClaude;
+
+    private const string DicaSemAvisos =
+        "Desligado: os avisos do Claude Code não estão instalados nesta conta, e sem eles o GTerm não sabe " +
+        "quando o Claude está parado. Instale em Configurações → Claude Code e abra o Claude de novo";
+
+    public string DicaDoCompactar => SemAvisosDoClaude
+        ? DicaSemAvisos
+        : "Manda o /compact ao Claude, para resumir a conversa. Disponível com ele parado, esperando um pedido";
+
     /// <summary>O /code-review desta conversa; null sem nenhum recente.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TemRevisao), nameof(PercentualDaRevisao), nameof(RevisaoRodando), nameof(RevisaoConcluida), nameof(RevisaoParada),
@@ -544,9 +562,10 @@ public sealed partial class ProjetoViewModel : ObservableObject
         _ => "Revisão parada",
     };
 
-    public string DicaDaRevisao => Revisao switch
+    // rodando, o andamento continua valendo: a revisão foi pedida antes de os avisos sumirem
+    public string DicaDaRevisao => SemAvisosDoClaude && !RevisaoRodando ? DicaSemAvisos : Revisao switch
     {
-        null => "Manda o /code-review ao Claude, que revisa em segundo plano. Disponível com ele parado, esperando um pedido",
+        null =>"Manda o /code-review ao Claude, que revisa em segundo plano. Disponível com ele parado, esperando um pedido",
         { Estado: EstadoDaRevisao.Rodando } r =>
             $"Code review em andamento há {RevisoesDoClaude.Tempo(r.Duracao)}, com {r.Passos} passos. O percentual é uma estimativa: a revisão não informa em que fase está, e a conta usa {DeOndeVemOTempo(r)}",
         { Estado: EstadoDaRevisao.Concluida } r =>
@@ -764,6 +783,14 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>O que falta no projeto, pela nota dele no GNotas, lido fora da tela.</summary>
     internal async Task LerNotaAsync(ProjetoViewModel p) =>
         p.Nota = await Task.Run(() => ArquivoDaNota(p) is { } arquivo ? GNotas.Ler(arquivo) : null);
+
+    /// <summary>
+    /// Se os hooks do GTerm estão na conta em que o Claude do projeto roda (a do arranque, com
+    /// o cim), lido fora da tela.
+    /// </summary>
+    internal async Task LerAvisosDoClaudeAsync(ProjetoViewModel p) =>
+        p.SemAvisosDoClaude = await Task.Run(() => !ClaudeHooks.Instalado(
+            ClaudeHooks.PastaDaConta(ClaudeHooks.ContaDoProjeto(p.Projeto.Conta, p.Projeto.Comando))));
 
     /// <summary>A sessão que o abrir retomaria, com o contexto medido, lida fora da tela.</summary>
     internal async Task LerSessaoAsync(ProjetoViewModel p) =>
@@ -1434,7 +1461,11 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(AuxiliarVisivel));
         OnPropertyChanged(nameof(PodeAuxiliar));
         // o botão Notas do cabeçalho só aparece com nota no GNotas, e ela muda fora daqui
-        if (AbaAtiva is { } aba) _ = LerNotaAsync(aba);
+        if (AbaAtiva is { } aba)
+        {
+            _ = LerNotaAsync(aba);
+            _ = LerAvisosDoClaudeAsync(aba);
+        }
         OnPropertyChanged(nameof(AbaAtiva));
         OnPropertyChanged(nameof(TemAbaAtiva));
         AcompanharConsumo();
@@ -1626,6 +1657,8 @@ public sealed partial class MainViewModel : ObservableObject
             new Preferencias(_workspace.Fonte ?? "", _workspace.TamanhoDaFonte, _workspace.PainelComando ?? "",
                 _workspace.AvisarAtencao, _workspace.HorarioLimite ?? ""),
             contas);
+        // os avisos se instalam e se removem ali na hora, mesmo cancelando
+        if (AbaAtiva is { } aba) _ = LerAvisosDoClaudeAsync(aba);
         if (novas is null) return;
 
         _workspace.Fonte = novas.Fonte.Trim();

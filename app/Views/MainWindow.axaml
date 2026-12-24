@@ -811,7 +811,7 @@
 
               <!-- depois do traço, o que age na aba sem abrir o Claude de novo -->
               <Button Classes="pilula quieta verdeAgua" Command="{Binding CompactarCommand}" ToolTip.ShowOnDisabled="True"
-                      ToolTip.Tip="Manda o /compact ao Claude, para resumir a conversa. Disponível com ele parado, esperando um pedido">
+                      ToolTip.Tip="{Binding DicaDoCompactar}">
                 <StackPanel Classes="comIcone">
                   <TextBlock Classes="glifo" Text="{x:Static c:Glifos.Compactar}" />
                   <TextBlock Text="Compactar" />

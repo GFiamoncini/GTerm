@@ -265,7 +265,9 @@ e por isso confirma antes.
   com o terminal. O Code review rodando continua aceso. Compactar digita o `/compact` no Claude
   (`TerminalSessao.ComandoAsync`) e só vale com ele parado, o que só os hooks sabem dizer
   (`EsperaComando`): o Ctrl+C antes do comando interromperia um trabalho, e no meio da
-  subida derrubaria o Claude. A cor é do projeto (`Projeto.Cor`, escolhida na barra e
+  subida derrubaria o Claude. Sem os hooks na conta (`ProjetoViewModel.SemAvisosDoClaude`),
+  ele e o Code review não acendem nunca, e a dica dos dois diz onde instalar: no Linux ficaram
+  assim sem ninguém saber, com a dica mandando esperar o Claude parar (24/12/2026). A cor é do projeto (`Projeto.Cor`, escolhida na barra e
   gravada); vazia, `GroupPalette.DoNome`, a mesma conta do GTest, para o projeto ter a
   mesma cor nos dois.
 - **Code review** — o `/code-review` roda em segundo plano, como um agente da conversa, e
