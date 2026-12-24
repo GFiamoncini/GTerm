@@ -908,6 +908,17 @@ public class CiaTests : IDisposable
 
             Assert.Equal(pasta, GNotas.Pasta(pasta));
             Assert.Null(GNotas.Pasta(""));
+
+            // a do config.json (o do GNotas e o do LNotas são iguais nisto); sem ela, a de fábrica
+            var config = Path.Combine(pasta, "config.json");
+            var fabrica = Path.Combine(pasta, GNotas.Caderno);
+            Assert.Equal(fabrica, GNotas.PastaDoPrograma(config, fabrica));
+            File.WriteAllText(config, new System.Text.Json.Nodes.JsonObject { ["PastaDasNotas"] = pasta }.ToJsonString());
+            Assert.Equal(pasta, GNotas.PastaDoPrograma(config, fabrica));
+            File.WriteAllText(config, """{"PastaDasNotas": null}""");
+            Assert.Equal(fabrica, GNotas.PastaDoPrograma(config, fabrica));
+            File.WriteAllText(config, "{ cortado");
+            Assert.Null(GNotas.PastaDoPrograma(config, Path.Combine(pasta, "nao-existe")));
             Assert.StartsWith(Path.GetTempPath(), new Workspace().PastaDoGNotas, StringComparison.OrdinalIgnoreCase);
         }
         finally

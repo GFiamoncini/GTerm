@@ -477,17 +477,17 @@ public sealed class ConfiguracoesWindow : DialogWindow
         var pasta = _vm?.PastaDasNotas ?? GNotas.Pasta(null);
         var caminho = new TextBlock
         {
-            Text = pasta ?? "GNotas não encontrado nesta máquina",
+            Text = pasta ?? $"{GNotas.Programa} não encontrado nesta máquina",
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Classes = { pasta is null ? "faint" : "mono" },
         };
         return Pagina("GNotas",
             Campo("Pasta das notas", caminho,
-                $"O que falta em cada projeto fica no caderno {GNotas.Caderno} do GNotas, numa nota com o nome da pasta dele " +
-                $"({GNotas.Caderno}\\GTerm.md), em Melhorias e Bugs. O quadro do projeto mostra quantos itens faltam, e o botão Notas " +
+                $"O que falta em cada projeto fica no caderno {GNotas.Caderno} do {GNotas.Programa}, numa nota com o nome da pasta dele " +
+                $"({System.IO.Path.Combine(GNotas.Caderno, "GTerm.md")}), em Melhorias e Bugs. O quadro do projeto mostra quantos itens faltam, e o botão Notas " +
                 $"abre o Claude na /gnotas para fazê-los: ele marca {GNotas.Feito} no que ficou pronto e tira da galeria as imagens " +
-                "dos itens feitos. A pasta é a das configurações do GNotas."));
+                $"dos itens feitos. A pasta é a das configurações do {GNotas.Programa}."));
     }
 
     private Control Sobre()

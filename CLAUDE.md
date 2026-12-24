@@ -318,8 +318,8 @@ e por isso confirma antes.
   projeto (`Projetos\GTerm.md`), com `## Melhorias` e `## Bugs`, um item por linha `- ` na
   margem, e as imagens na galeria do GNotas (`anexos`), não mais numa pasta `EVs`. Feito, o
   item ganha `✅` no começo e as imagens dele saem da galeria. `Services/GNotas.cs` acha a pasta
-  (`PastaDasNotas` do `%LOCALAPPDATA%\GNotas\config.json`, ou `Workspace.PastaDoGNotas`; nos
-  testes nunca a do usuário) e conta os itens. O quadro do projeto parado mostra quantos faltam
+  (`PastaDasNotas` do `%LOCALAPPDATA%\GNotas\config.json`, no Linux a do LNotas, em
+  `~/.config/LNotas/config.json`, ou `Workspace.PastaDoGNotas`; nos testes nunca a do usuário) e conta os itens. O quadro do projeto parado mostra quantos faltam
   e o primeiro; a pílula Notas (amarela, no quadro, no cabeçalho da aba e no menu da linha) só
   aparece com nota e abre o Claude na skill `/gnotas` (`Cia.ModoNotas`, `~\.claude\skills\gnotas`),
   que faz, marca o ✅ e limpa a galeria. O GTerm só lê a nota. O ▶ olha a nota antes da regra do

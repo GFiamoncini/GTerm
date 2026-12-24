@@ -36,6 +36,9 @@ public static class GNotas
     /// <summary>A marca de feito, no começo do item.</summary>
     public const string Feito = "✅";
 
+    /// <summary>O programa das notas neste sistema.</summary>
+    public static string Programa => OperatingSystem.IsWindows() ? "GNotas" : "LNotas";
+
     /// <summary>Vazia é a pasta das notas do próprio GNotas; nos testes, uma pasta temporária.</summary>
     public static string PastaPadrao() =>
         Cia.PastaDeTeste is { } teste ? Path.Combine(teste, "gnotas") : "";
@@ -43,6 +46,7 @@ public static class GNotas
     /// <summary>
     /// A pasta das notas: a do workspace, se houver; senão a das configurações do GNotas
     /// (%LOCALAPPDATA%\GNotas\config.json), e sem elas a de fábrica dele (Documentos\GNotas).
+    /// No Linux quem faz as notas é o LNotas, o porte dele: ~/.config/LNotas e Documentos/LNotas.
     /// Null quando não existe nenhuma. Nos testes nunca chega às do usuário.
     /// </summary>
     public static string? Pasta(string? doWorkspace)
@@ -50,7 +54,16 @@ public static class GNotas
         if (doWorkspace is { Length: > 0 }) return Directory.Exists(doWorkspace) ? doWorkspace : null;
         if (Cia.PastaDeTeste is not null) return null;
 
-        var config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GNotas", "config.json");
+        var dados = OperatingSystem.IsWindows()
+            ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+            : Cia.Xdg("XDG_CONFIG_HOME", ".config");
+        return PastaDoPrograma(Path.Combine(dados, Programa, "config.json"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Programa));
+    }
+
+    /// <summary>A PastaDasNotas do config.json, se ela existe; senão a de fábrica, se existe.</summary>
+    internal static string? PastaDoPrograma(string config, string deFabrica)
+    {
         try
         {
             if (File.Exists(config) &&
@@ -63,7 +76,6 @@ public static class GNotas
             // configuração ilegível: o GNotas também cai na de fábrica
         }
 
-        var deFabrica = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "GNotas");
         return Directory.Exists(deFabrica) ? deFabrica : null;
     }
 

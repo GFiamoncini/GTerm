@@ -110,7 +110,7 @@ public static class Cia
         catch (UnauthorizedAccessException) { return ""; }
     }
 
-    private static string Xdg(string variavel, string padrao) =>
+    internal static string Xdg(string variavel, string padrao) =>
         Environment.GetEnvironmentVariable(variavel) is { Length: > 0 } valor ? valor
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), padrao);
 
