@@ -119,10 +119,6 @@ jobs:
     needs: linux
     runs-on: windows-latest
     timeout-minutes: 20
-    env:
-      VERSION_PREFIX: ${{ needs.linux.outputs.prefixo }}
-      VERSION_SUFFIX: ${{ needs.linux.outputs.sufixo }}
-      VERSION: ${{ needs.linux.outputs.versao }}
     defaults:
       run:
         shell: pwsh
@@ -149,6 +145,14 @@ jobs:
               ForEach-Object { $_.Line; $_.Context.PostContext }) -join "`n"
           Write-Output ('::error title=Testes::' + $falhas.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))
           exit 1
+
+      # Depois dos testes: o MSBuild lê a VERSION do ambiente, e com versão o app dos testes
+      # procura atualização no GitHub de verdade (derrubou o DicaDoRodapeNaoCobreOBotao).
+      - name: Versão
+        run: |
+          Add-Content -Path $env:GITHUB_ENV -Value "VERSION_PREFIX=${{ needs.linux.outputs.prefixo }}"
+          Add-Content -Path $env:GITHUB_ENV -Value "VERSION_SUFFIX=${{ needs.linux.outputs.sufixo }}"
+          Add-Content -Path $env:GITHUB_ENV -Value "VERSION=${{ needs.linux.outputs.versao }}"
 
       # Cada publish em um passo próprio: num passo de várias linhas o pwsh só
       # olha o código de saída do último comando, e uma falha no meio passaria.
