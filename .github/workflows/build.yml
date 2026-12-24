@@ -1,8 +1,8 @@
 name: build
 
-# Todo push na main compila, roda os testes e deixa os dois executáveis como
+# Todo push na main compila, roda os testes e deixa os executáveis (dois do Windows, um do Linux) como
 # artefato da execução (somem depois de 30 dias). Um push de tag no formato
-# 1.0.0.N faz o mesmo e ainda cria a Release com os dois .exe, que não expira.
+# 1.0.0.N faz o mesmo e ainda cria a Release com os três, que não expira.
 on:
   push:
     branches: [main]
@@ -24,9 +24,101 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
+  # A versão sai daqui para os dois sistemas, e a Release só é criada (no build, abaixo) com o
+  # executável do Linux pronto: publicada sem ele, o GTerm do Linux acharia uma versão que não
+  # tem como instalar.
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      prefixo: ${{ steps.versao.outputs.prefixo }}
+      sufixo: ${{ steps.versao.outputs.sufixo }}
+      versao: ${{ steps.versao.outputs.versao }}
+
+    steps:
+      # fetch-depth 0 traz o histórico e as tags; sem elas o git describe
+      # não acha a última versão.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # A versão vem das tags. No build da tag ela é a própria tag. Fora dela é
+      # a última tag mais "dev.N", N sendo os commits desde então: o arquivo
+      # continua 1.0.0.3 e o nome do produto fica 1.0.0.3-dev.5, para não
+      # parecer uma versão lançada. Sem tag nenhuma no repositório, 0.0.0.0.
+      - name: Calcular a versão
+        id: versao
+        run: |
+          padrao='[0-9]*.[0-9]*.[0-9]*.[0-9]*'
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            prefixo="$GITHUB_REF_NAME"
+            sufixo=""
+          else
+            if ultima=$(git describe --tags --abbrev=0 --match "$padrao" 2>/dev/null); then
+              prefixo="$ultima"
+              commits=$(git rev-list --count "$ultima..HEAD")
+            else
+              prefixo=0.0.0.0
+              commits=$(git rev-list --count HEAD)
+            fi
+            sufixo=""
+            [ "$commits" -gt 0 ] && sufixo="dev.$commits"
+          fi
+
+          # a versão do arquivo são quatro números de 0 a 65535; fora disso o compilador recusa, e o
+          # erro aqui é mais claro que o dele
+          if ! [[ "$prefixo" =~ ^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$ ]]; then
+            echo "::error::versão inválida: '$prefixo' (esperado 1.0.0.N)"; exit 1
+          fi
+          for n in ${prefixo//./ }; do
+            if [ "$n" -gt 65535 ]; then echo "::error::versão inválida: '$prefixo'"; exit 1; fi
+          done
+
+          versao="$prefixo${sufixo:+-$sufixo}"
+          {
+            echo "prefixo=$prefixo"
+            echo "sufixo=$sufixo"
+            echo "versao=$versao"
+          } >> "$GITHUB_OUTPUT"
+          echo "versão: $versao"
+
+      # os mesmos testes do Windows, com os do pty do Linux
+      - name: Testes
+        run: dotnet test -c Release --nologo
+
+      # Autocontido e de arquivo único, como o standalone do Windows. O nome termina em
+      # "-linux-x64": é por esse fim que o app o acha na Release (Release.FimDoNome).
+      - name: Publicar
+        run: |
+          dotnet publish app/GTerm.csproj -c Release -r linux-x64 \
+            --self-contained true -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true \
+            "-p:VersionPrefix=${{ steps.versao.outputs.prefixo }}" "-p:VersionSuffix=${{ steps.versao.outputs.sufixo }}" \
+            -o "$RUNNER_TEMP/publish"
+          mv "$RUNNER_TEMP/publish/GTerm" "$RUNNER_TEMP/GTerm-${{ steps.versao.outputs.versao }}-linux-x64"
+          ls -lh "$RUNNER_TEMP"/GTerm-*
+
+      # o job do build o busca daqui para a Release; fora da tag é o artefato de sempre
+      - name: Artefato
+        uses: actions/upload-artifact@v7
+        with:
+          name: GTerm-${{ steps.versao.outputs.versao }}-linux-x64
+          path: ${{ runner.temp }}/GTerm-${{ steps.versao.outputs.versao }}-linux-x64
+          if-no-files-found: error
+          retention-days: ${{ github.ref_type == 'tag' && 1 || 30 }}
+
   build:
+    needs: linux
     runs-on: windows-latest
     timeout-minutes: 20
+    env:
+      VERSION_PREFIX: ${{ needs.linux.outputs.prefixo }}
+      VERSION_SUFFIX: ${{ needs.linux.outputs.sufixo }}
+      VERSION: ${{ needs.linux.outputs.versao }}
     defaults:
       run:
         shell: pwsh
@@ -46,43 +138,6 @@ jobs:
       # desenha de verdade (Skia): é o que pega erro de binding.
       - name: Testes
         run: dotnet test -c Release --nologo
-
-      # A versão vem das tags. No build da tag ela é a própria tag. Fora dela é
-      # a última tag mais "dev.N", N sendo os commits desde então: o arquivo
-      # continua 1.0.0.3 e o nome do produto fica 1.0.0.3-dev.5, para não
-      # parecer uma versão lançada. Sem tag nenhuma no repositório, 0.0.0.0.
-      - name: Calcular a versão
-        run: |
-          $padrao = '[0-9]*.[0-9]*.[0-9]*.[0-9]*'
-
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-              $prefixo = $env:GITHUB_REF_NAME
-              $sufixo = ''
-          } else {
-              $ultima = git describe --tags --abbrev=0 --match $padrao 2>$null
-              if ($LASTEXITCODE -eq 0 -and $ultima) {
-                  $prefixo = $ultima
-                  $commits = git rev-list --count "$ultima..HEAD"
-              } else {
-                  $prefixo = '0.0.0.0'
-                  $commits = git rev-list --count HEAD
-              }
-              $sufixo = if ([int]$commits -gt 0) { "dev.$commits" } else { '' }
-          }
-
-          # A versão do arquivo são quatro números de 0 a 65535; fora disso o
-          # compilador recusa, e o erro aqui é mais claro que o dele.
-          if ($prefixo -notmatch '^\d{1,5}\.\d{1,5}\.\d{1,5}\.\d{1,5}$' -or
-              ($prefixo.Split('.') | Where-Object { [int]$_ -gt 65535 })) {
-              throw "versão inválida: '$prefixo' (esperado 1.0.0.N)"
-          }
-
-          $versao = if ($sufixo) { "$prefixo-$sufixo" } else { $prefixo }
-          Add-Content -Path $env:GITHUB_ENV -Value "VERSION_PREFIX=$prefixo"
-          Add-Content -Path $env:GITHUB_ENV -Value "VERSION_SUFFIX=$sufixo"
-          Add-Content -Path $env:GITHUB_ENV -Value "VERSION=$versao"
-          Write-Output "versão: $versao"
-          exit 0
 
       # Cada publish em um passo próprio: num passo de várias linhas o pwsh só
       # olha o código de saída do último comando, e uma falha no meio passaria.
@@ -140,6 +195,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Buscar o executável do Linux
+        if: github.ref_type == 'tag'
+        uses: actions/download-artifact@v7
+        with:
+          name: GTerm-${{ env.VERSION }}-linux-x64
+          path: ${{ runner.temp }}/dist
+
       # As notas são os assuntos dos commits desde a tag anterior. As tags do
       # projeto não têm mensagem, então não há outro texto para aproveitar.
       - name: Release
@@ -164,6 +226,7 @@ jobs:
               ''
               "- ``GTerm-$tag.exe``: precisa do [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) instalado."
               "- ``GTerm-$tag-standalone.exe``: não precisa de nada instalado, por isso é bem maior."
+              "- ``GTerm-$tag-linux-x64``: para o Linux, não precisa de nada instalado (``chmod +x`` e execute)."
               ''
               "## $titulo"
               ''
@@ -172,4 +235,5 @@ jobs:
           gh release create $tag `
               "$env:RUNNER_TEMP/dist/GTerm-$tag.exe" `
               "$env:RUNNER_TEMP/dist/GTerm-$tag-standalone.exe" `
+              "$env:RUNNER_TEMP/dist/GTerm-$tag-linux-x64" `
               --title "GTerm $tag" --notes-file $notas --verify-tag

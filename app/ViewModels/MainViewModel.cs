@@ -282,7 +282,7 @@ public sealed partial class ProjetoViewModel : ObservableObject
 
     /// <summary>A dica do botão de abrir, com o limite que a regra usa de verdade.</summary>
     public static string DicaDeAbrir { get; } =
-        "Com o que fazer na nota do GNotas, abre na /gnotas. Sem nada pendente, abre como o cia: " +
+        $"Com o que fazer na nota do {GNotas.Programa}, abre na /gnotas. Sem nada pendente, abre como o cia: " +
         "retoma a última sessão só se ela for de hoje e tiver menos de " +
         Cia.Tokens(Cia.LimiteParaRetomar) + " de contexto";
 
@@ -499,9 +499,9 @@ public sealed partial class ProjetoViewModel : ObservableObject
     public string TextoDaNota => Nota?.Pendentes switch
     {
         null => "",
-        0 => "nada a fazer no GNotas",
-        1 => "1 a fazer no GNotas",
-        var n => $"{n} a fazer no GNotas",
+        0 => $"nada a fazer no {GNotas.Programa}",
+        1 => $"1 a fazer no {GNotas.Programa}",
+        var n => $"{n} a fazer no {GNotas.Programa}",
     };
 
     /// <summary>O primeiro que falta, como está na nota.</summary>
@@ -511,8 +511,8 @@ public sealed partial class ProjetoViewModel : ObservableObject
     public string FeitosDaNota => Nota?.Feitos == 1 ? "1 feito" : $"{Nota?.Feitos} feitos";
 
     public string DicaDasNotas =>
-        $"Sessão nova na /gnotas: o Claude lê o que falta na nota {Nome} do caderno {GNotas.Caderno} do GNotas, " +
-        $"faz, e marca {GNotas.Feito} no que ficou pronto" + (Nota is not null ? $" ({TextoDaNota.Replace(" no GNotas", "")})" : "");
+        $"Sessão nova na /gnotas: o Claude lê o que falta na nota {Nome} do caderno {GNotas.Caderno} do {GNotas.Programa}, " +
+        $"faz, e marca {GNotas.Feito} no que ficou pronto" + (Nota is not null ? $" ({TextoDaNota.Replace(" no " + GNotas.Programa, "")})" : "");
 
     /// <summary>
     /// O /compact, quando o usuário pede: abrir não compacta mais sozinho. Só com o Claude
@@ -1853,7 +1853,7 @@ public sealed partial class MainViewModel : ObservableObject
         Cia.ModoContinuar => ", continuando a última sessão",
         "-Novo" => " numa sessão nova",
         "-Limpo" => " sem skill",
-        Cia.ModoNotas => " no que falta no GNotas",
+        Cia.ModoNotas => $" no que falta no {GNotas.Programa}",
         _ when modo.StartsWith(Cia.ModoConversa, StringComparison.Ordinal) => " na conversa escolhida",
         _ => "",
     };
@@ -1990,8 +1990,6 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     public async Task VerificarAtualizacaoAsync(bool forcar = false)
     {
-        // as releases são executáveis do Windows: no Linux não há o que instalar por aqui
-        if (!OperatingSystem.IsWindows()) return;
         var atual = VersaoEmUso;
         if (atual.Length == 0) return;
 

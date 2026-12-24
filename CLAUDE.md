@@ -66,9 +66,10 @@ favoritos do usuário.
 
 Mesmo esquema do GRepos. O workflow `.github/workflows/build.yml` compila e testa a cada
 push na main (artefatos de 30 dias) e, num push de tag `1.0.0.N`, publica a Release com
-dois executáveis de arquivo único: `GTerm-<tag>.exe` (precisa do .NET 10 Desktop Runtime) e
-`GTerm-<tag>-standalone.exe`. A versão do executável vem da tag; build local não tem
-versão e mostra "build local" no Sobre das Configurações. Os dois saem com `PublishReadyToRun`: sem ele o
+três executáveis de arquivo único: `GTerm-<tag>.exe` (precisa do .NET 10 Desktop Runtime),
+`GTerm-<tag>-standalone.exe` e `GTerm-<tag>-linux-x64`, com que o app do Linux se atualiza
+(`Release.FimDoNome`). O job `linux` roda antes do `build`, que cria a Release com os três. A versão do executável vem da tag; build local não tem
+versão e mostra "build local" no Sobre das Configurações. Todos saem com `PublishReadyToRun`: sem ele o
 app leva o dobro para abrir e para montar a árvore, compilando na hora.
 
 Para medir a abertura, publique **sem** versão (`-p:Version` ou `VersionPrefix`): um

@@ -182,6 +182,10 @@ public static class Atualizador
         var antigo = exeAtual + SufixoAntigo;
         if (File.Exists(antigo)) File.Delete(antigo);
 
+        // o download não traz a permissão de execução
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(exeNovo, File.GetUnixFileMode(exeAtual) | UnixFileMode.UserExecute);
+
         File.Move(exeAtual, antigo);
         try
         {
@@ -298,8 +302,8 @@ public static class Atualizador
             {
                 new ReleaseAsset
                 {
-                    Nome = $"GTerm-{tag}-standalone.exe",
-                    Url = $"https://github.com/{Slug}/releases/download/{tag}/GTerm-{tag}-standalone.exe",
+                    Nome = $"GTerm-{tag}{Release.FimDoNome}",
+                    Url = $"https://github.com/{Slug}/releases/download/{tag}/GTerm-{tag}{Release.FimDoNome}",
                 },
             },
         };
@@ -345,10 +349,13 @@ public sealed class Release
     public string Url { get; init; } = "";
     public List<ReleaseAsset> Arquivos { get; init; } = new();
 
+    /// <summary>O fim do nome do executável deste sistema, como o workflow o chama.</summary>
+    public static string FimDoNome => OperatingSystem.IsWindows() ? "-standalone.exe" : "-linux-x64";
+
     /// <summary>
     /// O executável que não precisa de nada instalado. É o único que serve para trocar
     /// sozinho: o outro depende do .NET 8 estar na máquina de destino.
     /// </summary>
     public ReleaseAsset? Standalone => Arquivos.FirstOrDefault(a =>
-        a.Nome.EndsWith("-standalone.exe", StringComparison.OrdinalIgnoreCase));
+        a.Nome.EndsWith(FimDoNome, StringComparison.OrdinalIgnoreCase));
 }

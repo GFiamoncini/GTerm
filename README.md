@@ -25,7 +25,9 @@ Configurações → Sobre.
 
 ## Linux
 
-Ainda não há download pronto: compile com o SDK do .NET 10.
+Baixe o `GTerm-<versão>-linux-x64` da [última versão](https://github.com/GFiamoncini/GTerm/releases/latest)
+numa pasta sua (`~/.local/opt/GTerm/GTerm`, por exemplo), dê `chmod +x` e execute: não precisa do
+.NET instalado, e as versões seguintes ele mesmo instala. Para compilar, com o SDK do .NET 10:
 
 ```bash
 git clone https://github.com/GFiamoncini/GTerm.git

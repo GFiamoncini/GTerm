@@ -29,6 +29,11 @@ public class AtualizadorTests
           "name": "GTerm-1.0.0.2-standalone.exe",
           "size": 93323264,
           "browser_download_url": "https://github.com/GFiamoncini/GTerm/releases/download/1.0.0.2/GTerm-1.0.0.2-standalone.exe"
+        },
+        {
+          "name": "GTerm-1.0.0.2-linux-x64",
+          "size": 104857600,
+          "browser_download_url": "https://github.com/GFiamoncini/GTerm/releases/download/1.0.0.2/GTerm-1.0.0.2-linux-x64"
         }
       ]
     }
@@ -68,11 +73,11 @@ public class AtualizadorTests
         var release = Atualizador.LerRelease(ReleaseJson);
 
         Assert.Equal("1.0.0.2", release!.Tag);
-        Assert.Equal(2, release.Arquivos.Count);
+        Assert.Equal(3, release.Arquivos.Count);
 
-        // o que troca sozinho é o standalone: o outro depende do .NET instalado
-        Assert.Equal("GTerm-1.0.0.2-standalone.exe", release.Standalone!.Nome);
-        Assert.Equal(93323264, release.Standalone.Tamanho);
+        // o que troca sozinho é o que não depende do .NET instalado, o deste sistema
+        Assert.Equal(OperatingSystem.IsWindows() ? "GTerm-1.0.0.2-standalone.exe" : "GTerm-1.0.0.2-linux-x64", release.Standalone!.Nome);
+        Assert.Equal(OperatingSystem.IsWindows() ? 93323264 : 104857600, release.Standalone.Tamanho);
         Assert.StartsWith("https://", release.Standalone.Url);
 
         Assert.Null(Atualizador.LerRelease("""{"message":"Not Found"}"""));
@@ -88,8 +93,8 @@ public class AtualizadorTests
     {
         var release = Atualizador.ReleaseDoDestino("https://github.com/GFiamoncini/GTerm/releases/tag/1.0.0.6")!;
         Assert.Equal("1.0.0.6", release.Tag);
-        Assert.Equal("https://github.com/GFiamoncini/GTerm/releases/download/1.0.0.6/GTerm-1.0.0.6-standalone.exe",
-            release.Standalone!.Url);
+        Assert.Equal("https://github.com/GFiamoncini/GTerm/releases/download/1.0.0.6/GTerm-1.0.0.6" +
+            (OperatingSystem.IsWindows() ? "-standalone.exe" : "-linux-x64"), release.Standalone!.Url);
 
         // repositório sem release nenhuma cai na lista, sem tag
         Assert.Null(Atualizador.ReleaseDoDestino("https://github.com/GFiamoncini/GTerm/releases"));
@@ -109,9 +114,17 @@ public class AtualizadorTests
             File.WriteAllText(atual + Atualizador.SufixoAntigo, "sobra de uma troca anterior");
             File.WriteAllText(novo, "versao nova");
 
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(atual, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(novo, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+
             Atualizador.Trocar(atual, novo);
 
             Assert.Equal("versao nova", File.ReadAllText(atual));
+            if (!OperatingSystem.IsWindows())
+                Assert.True(File.GetUnixFileMode(atual).HasFlag(UnixFileMode.UserExecute));
             Assert.False(File.Exists(novo));
 
             // o antigo fica como caminho de volta, e some na abertura seguinte

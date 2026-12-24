@@ -413,7 +413,7 @@ public partial class MainWindow : Window, IDialogService
                 }
                 Comando("Sessão nova", Glifos.SessaoNova, "azul", p.SessaoNovaCommand);
                 if (_vm.ArquivoDaNota(p) is not null)
-                    Comando("O que falta no GNotas", Glifos.Notas, "amarelo", p.NotasCommand);
+                    Comando($"O que falta no {GNotas.Programa}", Glifos.Notas, "amarelo", p.NotasCommand);
                 Comando("Sem skill", Glifos.SemSkill, "cinza", p.SemSkillCommand);
                 menu.Items.Add(new Separator());
                 Comando(p.RotuloDoFavorito, p.GlifoDoFavorito, "amarelo", p.FavoritarCommand);

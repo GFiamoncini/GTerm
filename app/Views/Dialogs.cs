@@ -248,7 +248,7 @@ public sealed class GrupoWindow : DialogWindow
 /// </summary>
 public sealed class ConfiguracoesWindow : DialogWindow
 {
-    public static readonly string[] Secoes = { "Terminal", "Avisos", "Claude Code", "GNotas", "Sobre" };
+    public static readonly string[] Secoes = { "Terminal", "Avisos", "Claude Code", GNotas.Programa, "Sobre" };
     private static readonly string[] GlifosDasSecoes = { Glifos.Terminal, Glifos.Avisos, Glifos.Codigo, Glifos.Notas, Glifos.Sobre };
 
     private readonly ListBox _lista;
@@ -419,7 +419,7 @@ public sealed class ConfiguracoesWindow : DialogWindow
                     Campo("Projeto fora da vista", _avisar, "O nome do projeto fica em destaque na árvore, o título da janela diz quantos " +
                                                              "esperam e, com o GTerm atrás de outra janela, o botão dele pisca na barra de tarefas.")),
                 "Claude Code" => ClaudeCode(),
-                "GNotas" => DoGNotas(),
+                _ when secao == GNotas.Programa => DoGNotas(),
                 _ => Sobre(),
             };
         _conteudo.Content = c;
@@ -482,7 +482,7 @@ public sealed class ConfiguracoesWindow : DialogWindow
             TextWrapping = TextWrapping.Wrap,
             Classes = { pasta is null ? "faint" : "mono" },
         };
-        return Pagina("GNotas",
+        return Pagina(GNotas.Programa,
             Campo("Pasta das notas", caminho,
                 $"O que falta em cada projeto fica no caderno {GNotas.Caderno} do {GNotas.Programa}, numa nota com o nome da pasta dele " +
                 $"({System.IO.Path.Combine(GNotas.Caderno, "GTerm.md")}), em Melhorias e Bugs. O quadro do projeto mostra quantos itens faltam, e o botão Notas " +

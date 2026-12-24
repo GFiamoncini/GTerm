@@ -3979,7 +3979,7 @@ public class JanelaTests : IDisposable
     {
         Tag = tag,
         Url = "https://exemplo/" + tag,
-        Arquivos = new() { new ReleaseAsset { Nome = $"GTerm-{tag}-standalone.exe", Url = "https://exemplo/" + tag + ".exe", Tamanho = 129 * 1024 * 1024 } },
+        Arquivos = new() { new ReleaseAsset { Nome = $"GTerm-{tag}{Release.FimDoNome}", Url = "https://exemplo/" + tag + ".exe", Tamanho = 129 * 1024 * 1024 } },
     };
 
     /// <summary>
@@ -3991,7 +3991,6 @@ public class JanelaTests : IDisposable
     [AvaloniaFact]
     public async Task UmCliqueNoRodapeProcuraEPergunta()
     {
-        if (!OperatingSystem.IsWindows()) return; // as releases são do Windows: no Linux não há atualização
         Montar();
         var dialogos = new Dialogos();
         var vm = new MainViewModel(dialogos) { VersaoEmUso = "1.0.0.16" };
@@ -4070,7 +4069,6 @@ public class JanelaTests : IDisposable
     [AvaloniaFact]
     public async Task OSobreProcuraEDizOQueAchou()
     {
-        if (!OperatingSystem.IsWindows()) return; // as releases são do Windows: no Linux não há atualização
         Montar();
         var dialogos = new Dialogos();
         var vm = new MainViewModel(dialogos) { VersaoEmUso = "1.0.0.16" };
@@ -4765,7 +4763,7 @@ public class JanelaTests : IDisposable
             Assert.True(await Esperar(() => financeiro.TemNota && financeiro.GitLido));
 
             var quadro = Quadro(janela);
-            Assert.Contains("2 a fazer no GNotas", quadro);
+            Assert.Contains($"2 a fazer no {GNotas.Programa}", quadro);
             Assert.Contains("Exportar o razão", quadro);
             Assert.Contains("1 feito", quadro);
             bool TemBotaoDeNotas(ProjetoViewModel p) =>
@@ -4779,7 +4777,7 @@ public class JanelaTests : IDisposable
             Assert.Contains("Abrir nas Notas", janela.GetVisualDescendants().OfType<TextBlock>()
                 .Where(t => t.IsEffectivelyVisible).Select(t => t.Text));
             Assert.False(TemBotaoDeNotas(financeiro));
-            Assert.Equal("2 a fazer no GNotas: abre na /gnotas.", financeiro.TextoDaSessao);
+            Assert.Equal($"2 a fazer no {GNotas.Programa}: abre na /gnotas.", financeiro.TextoDaSessao);
             Assert.True(await Esperar(() => financeiro.SessaoLida));
             var agora = DateTime.Now;
             vm.Relogio = () => agora;

@@ -1,3 +1,8 @@
+## 1.0.0.51 — 24/12/2026
+- **No Linux, o GTerm se atualiza sozinho**, como no Windows: a versão nova aparece no pé da árvore, e um clique baixa, instala e reabre. Vale para o executável baixado da página das versões (GTerm-1.0.0.51-linux-x64), que não precisa de nada instalado.
+- **No Linux, as notas dos projetos vêm do LNotas**: o botão Notas e o ▶ na /gnotas leem a pasta das notas configurada nele.
+- O caderno Projetos pode ficar dentro de outro caderno (Linux/Projetos), e não só na raiz das notas.
+
 ## 1.0.0.50 — 24/12/2026
 - Os botões Compactar e Code review, no cabeçalho do terminal, dizem por que estão desligados quando os avisos do Claude Code não estão instalados: a dica aponta Configurações → Claude Code, onde eles se instalam, e depois é só abrir o Claude de novo. Antes a dica mandava esperar o Claude parar, e sem os avisos os dois nunca acendiam.
 
