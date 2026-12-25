@@ -1,3 +1,8 @@
+## 1.0.0.52 — 25/12/2026
+- **O ícone do projeto na árvore é o da linguagem que mais aparece nele**: quem não tem arquivo de projeto na raiz aparecia só como uma pasta, e agora mostra JavaScript, PHP, Java, C/C++, HTML, Shell, Python, Go ou C#. A pasta com projetos dentro continua abrindo na seta, e a que não tem código continua com o ícone de pasta.
+- Projeto com o .slnx, a solução nova do .NET, aparece como C#.
+- O ícone do Go ficou cheio: o de contorno quase não se via.
+
 ## 1.0.0.51 — 24/12/2026
 - **No Linux, o GTerm se atualiza sozinho**, como no Windows: a versão nova aparece no pé da árvore, e um clique baixa, instala e reabre. Vale para o executável baixado da página das versões (GTerm-1.0.0.51-linux-x64), que não precisa de nada instalado.
 - **No Linux, as notas dos projetos vêm do LNotas**: o botão Notas e o ▶ na /gnotas leem a pasta das notas configurada nele.

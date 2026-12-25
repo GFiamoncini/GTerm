@@ -189,6 +189,10 @@ e por isso confirma antes.
   uma rolagem a cada vez que a linha muda de lugar, com o lugar daquele instante, e soltar
   um projeto num subgrupo levava a lista até o fim e de volta. Quem rola é a janela, uma
   vez, quando a escolha muda.
+  O ícone de quem não tem arquivo de projeto na raiz (`ProjetoViewModel.SemArquivoDeProjeto`; .py
+  ou .ps1 solto não é um) é o da linguagem com mais arquivos (nota do LNotas, 25/12/2026):
+  `Cia.Linguagem` percorre a pasta, por isso fora da tela, em `LerLinguagensAsync`. Ela só troca o
+  ícone e o nome do tipo; o `Info.Tipo` segue `pasta`, e é ele que dá a seta. O cia não faz isso.
   Pasta sem tipo com subpastas (Tools, Testes64; nota do GNotas, 15/12/2026) abre como no
   Explorer, só nas bases e nos grupos: seta no recuo à esquerda do ícone, → e ←. O que tem dentro
   é projeto da mesma base (`Cia.Dentro`), lido ao abrir; `Workspace.PastasAbertas` lembra as

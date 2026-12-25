@@ -14,7 +14,7 @@ namespace GTerm.Services;
 
 /// <summary>Uma pasta de projeto dentro de uma das bases do cia.</summary>
 /// <param name="Base">A pasta de onde ele veio (uma das <see cref="Models.Workspace.Bases"/>).</param>
-/// <param name="Tipo">csharp, go, node, python, pwsh ou pasta: decide o ícone.</param>
+/// <param name="Tipo">csharp, go, node, python, pwsh ou pasta (aí o ícone é o da <see cref="Cia.Linguagem"/>).</param>
 /// <param name="Subpastas">Pasta sem tipo com subpastas: abre na árvore, como no Explorer.</param>
 public sealed record ProjetoDoCia(string Nome, string Pasta, string Base, string Tipo, bool Subpastas = false);
 
@@ -200,12 +200,68 @@ public static class Cia
             arquivos.Any(a => finais.Any(f => a.EndsWith(f, StringComparison.OrdinalIgnoreCase)));
         bool Existe(string nome) => arquivos.Any(a => a.Equals(nome, StringComparison.OrdinalIgnoreCase));
 
-        if (Termina(".sln", ".csproj")) return "csharp";
+        if (Termina(".sln", ".slnx", ".csproj")) return "csharp";
         if (Existe("go.mod")) return "go";
         if (Existe("package.json")) return "node";
         if (Termina(".py")) return "python";
         if (Termina(".ps1")) return "pwsh";
         return "pasta";
+    }
+
+    private static readonly Dictionary<string, string> Linguagens = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".cs"] = "csharp", [".go"] = "go", [".py"] = "python", [".ipynb"] = "python", [".ps1"] = "pwsh",
+        [".js"] = "js", [".ts"] = "js", [".jsx"] = "js", [".tsx"] = "js", [".java"] = "java", [".php"] = "php",
+        [".c"] = "cpp", [".cpp"] = "cpp", [".ino"] = "cpp", [".html"] = "html", [".htm"] = "html", [".sh"] = "sh",
+    };
+
+    // o que é baixado ou gerado não diz a linguagem do projeto
+    private static readonly HashSet<string> ForaDaContagem = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "node_modules", "vendor", "packages", "libraries", "bin", "obj", "dist", "build", "target", "__pycache__",
+    };
+
+    /// <summary>
+    /// A linguagem com mais arquivos na pasta, para o ícone de quem não tem arquivo de projeto na
+    /// raiz; "pasta" sem nenhuma. Percorre o disco: chamar fora da tela.
+    /// </summary>
+    public static string Linguagem(string pasta)
+    {
+        // atalho: só as 400 primeiras pastas, das de cima para as de baixo; evoluir se um projeto maior errar o ícone
+        const int maximo = 400;
+        var opcoes = new EnumerationOptions
+        {
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+        };
+        var conta = new Dictionary<string, int>();
+        var fila = new Queue<string>();
+        fila.Enqueue(pasta);
+        for (var lidas = 0; lidas < maximo && fila.TryDequeue(out var atual); lidas++)
+        {
+            try
+            {
+                var dir = new DirectoryInfo(atual);
+                var venv = File.Exists(Path.Combine(atual, "pyvenv.cfg"));
+                if (venv) conta["python"] = conta.GetValueOrDefault("python") + 1;
+                foreach (var item in dir.EnumerateFileSystemInfos("*", opcoes))
+                {
+                    if (item is DirectoryInfo)
+                    {
+                        // dentro de um ambiente virtual, as pastas são do Python, não do projeto
+                        if (!venv && !ForaDaContagem.Contains(item.Name)) fila.Enqueue(item.FullName);
+                    }
+                    else if (Linguagens.TryGetValue(item.Extension, out var l) &&
+                             !item.Name.EndsWith(".min.js", StringComparison.OrdinalIgnoreCase))
+                        conta[l] = conta.GetValueOrDefault(l) + 1;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // pasta que sumiu ou sem permissão: conta o resto
+            }
+        }
+        return conta.Count == 0 ? "pasta"
+            : conta.OrderByDescending(c => c.Value).ThenBy(c => c.Key, StringComparer.Ordinal).First().Key;
     }
 
     /// <summary>
@@ -215,10 +271,16 @@ public static class Cia
     public static (string Glifo, string Cor) Icone(string tipo) => tipo switch
     {
         "csharp" => ("\uE70C", "#EE82EE"),
-        "go" => ("\uE724", "#20B2AA"),
+        "go" => ("\uE627", "#20B2AA"), // o cheio: o de contorno (E724) some neste tamanho
         "node" => ("\uE718", "#6B8E23"),
         "python" => ("\uE73C", "#4B8BBE"),
         "pwsh" => (char.ConvertFromUtf32(0xF07B7), "#00BFFF"),
+        "js" => ("\uE781", "#F0DB4F"),
+        "java" => ("\uE738", "#F89820"),
+        "php" => ("\uE73D", "#8892BF"),
+        "cpp" => ("\uE61D", "#659AD2"),
+        "html" => ("\uE736", "#E44D26"),
+        "sh" => ("\uE795", "#89E051"),
         _ => ("\uF413", "#6C7086"),
     };
 
@@ -230,6 +292,12 @@ public static class Cia
         "node" => "Node",
         "python" => "Python",
         "pwsh" => "PowerShell",
+        "js" => "JavaScript",
+        "java" => "Java",
+        "php" => "PHP",
+        "cpp" => "C / C++",
+        "html" => "HTML",
+        "sh" => "Shell",
         _ => "pasta",
     };
 

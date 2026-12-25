@@ -635,6 +635,41 @@ public class CiaTests : IDisposable
     }
 
     /// <summary>
+    /// Sem arquivo de projeto na raiz, o ícone é o da linguagem com mais arquivos, sem contar o que
+    /// é baixado ou gerado; o .slnx é projeto de C# como o .sln.
+    /// </summary>
+    [Fact]
+    public void LinguagemQuePredominaNaPastaSemTipo()
+    {
+        string Projeto(string nome, params string[] arquivos)
+        {
+            var pasta = Directory.CreateDirectory(Path.Combine(_raiz, nome)).FullName;
+            foreach (var a in arquivos)
+            {
+                var arquivo = Path.Combine(pasta, Path.Combine(a.Split('/')));
+                Directory.CreateDirectory(Path.GetDirectoryName(arquivo)!);
+                File.WriteAllText(arquivo, "");
+            }
+            return pasta;
+        }
+
+        Assert.Equal("csharp", Cia.Tipo(Projeto("LTail", "LTail.slnx")));
+
+        var extensao = Projeto("GnomeCustom", "README.md", "ext/a.js", "ext/b.JS", "tools/c.py");
+        Assert.Equal("pasta", Cia.Tipo(extensao));
+        Assert.Equal("js", Cia.Linguagem(extensao));
+        Assert.Equal("php", Cia.Linguagem(Projeto("site", "a.php", "jquery.min.js", "x.min.js", "node_modules/m/a.js", "node_modules/m/b.js")));
+        Assert.Equal("python", Cia.Linguagem(Projeto("jogo", "pyvenv.cfg", "main.py", "share/a.js", "share/b.js", "share/c.js")));
+        Assert.Equal("pasta", Cia.Linguagem(Projeto("Docs", "a.md", "b.png")));
+        Assert.Equal("pasta", Cia.Linguagem(Path.Combine(_raiz, "não-existe")));
+        foreach (var l in new[] { "js", "java", "php", "cpp", "html", "sh" })
+        {
+            Assert.NotEqual(Cia.Icone("pasta"), Cia.Icone(l));
+            Assert.NotEqual("pasta", Cia.NomeDoTipo(l));
+        }
+    }
+
+    /// <summary>
     /// Pasta sem tipo que junta projetos (Tools, Testes64) abre na árvore: o que ela tem dentro
     /// vem como projeto da mesma base. Projeto com subpasta (Win32) não abre, nem a pasta que só
     /// tem pasta oculta. A pasta de dentro lembrada (um favorito) se acha pelo caminho.
@@ -1365,6 +1400,39 @@ public class JanelaTests : IDisposable
         Directory.CreateDirectory(shots);
         using var frame = janela.CaptureRenderedFrame();
         frame?.Save(Path.Combine(shots, nome));
+    }
+
+    /// <summary>A pasta sem tipo ganha o ícone da linguagem dela e continua abrindo na árvore.</summary>
+    [AvaloniaFact]
+    public async Task PastaSemTipoGanhaOIconeDaLinguagem()
+    {
+        var ws = Montar();
+        var src = Directory.CreateDirectory(Path.Combine(Particular, "GnomeCustom", "src")).FullName;
+        File.WriteAllText(Path.Combine(src, "extension.js"), "");
+        var tcc = Directory.CreateDirectory(Path.Combine(Particular, "ProjetoTCC", "web")).FullName;
+        File.WriteAllText(Path.Combine(tcc, "..", "serial.py"), ""); // script solto não decide pelo projeto
+        foreach (var a in new[] { "a.php", "b.php" }) File.WriteAllText(Path.Combine(tcc, a), "");
+        ws.Recolhidos = new(); // as bases abertas: a linha com o ícone é construída
+        WorkspaceStore.Save(ws);
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        try
+        {
+            janela.Show();
+            var p = Projeto(vm, "GnomeCustom");
+            Assert.True(await Esperar(() => p.Linguagem is not null));
+            Assert.Equal("JavaScript", p.Tipo);
+            Assert.True(p.TemPastas);
+            Assert.True(await Esperar(() => Projeto(vm, "ProjetoTCC").Tipo == "PHP"));
+            Assert.Contains(janela.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.Classes.Contains("nerd") && t.Text == Cia.Icone("js").Glifo);
+            Foto(janela, "linguagem.png");
+        }
+        finally
+        {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
     }
 
     private static string[] Titulos(MainViewModel vm) => vm.Linhas.OfType<GrupoDaArvore>().Select(g => g.Titulo).ToArray();

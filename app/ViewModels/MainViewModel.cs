@@ -183,6 +183,19 @@ public sealed partial class ProjetoViewModel : ObservableObject
         OnPropertyChanged(nameof(TemPastas));
     }
 
+    /// <summary>
+    /// A linguagem que predomina na pasta sem arquivo de projeto na raiz (um .py ou .ps1 solto não é
+    /// um: o ProjetoTCC, de PHP, saía como Python); null até ser lida. Só
+    /// muda o ícone e o nome do tipo: a pasta continua abrindo na árvore.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Icone), nameof(CorDoIcone), nameof(Tipo))]
+    private string? _linguagem;
+
+    internal bool SemArquivoDeProjeto => Info.Tipo is "pasta" or "python" or "pwsh";
+
+    private string TipoAVista => SemArquivoDeProjeto && Linguagem is { } l and not "pasta" ? l : Info.Tipo;
+
     /// <summary>Pasta sem tipo com subpastas: a linha dela, numa base ou num grupo, abre na árvore.</summary>
     public bool TemPastas => Info.Subpastas && Info.Tipo == "pasta";
 
@@ -193,8 +206,8 @@ public sealed partial class ProjetoViewModel : ObservableObject
     public string Pasta => Info.Pasta;
 
     /// <summary>O tipo (C#, Go, Python...) em Nerd Font, na cor do Terminal-Icons, como no cia.</summary>
-    public string Icone => Cia.Icone(Info.Tipo).Glifo;
-    public IBrush CorDoIcone => new SolidColorBrush(Color.Parse(Cia.Icone(Info.Tipo).Cor));
+    public string Icone => Cia.Icone(TipoAVista).Glifo;
+    public IBrush CorDoIcone => new SolidColorBrush(Color.Parse(Cia.Icone(TipoAVista).Cor));
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(RotuloDoFavorito), nameof(GlifoDoFavorito))]
@@ -320,7 +333,7 @@ public sealed partial class ProjetoViewModel : ObservableObject
     // última abertura. Lido a cada vez que o projeto parado é escolhido
 
     /// <summary>C# / .NET, Go, Python...: ao lado da pasta, na cor do ícone.</summary>
-    public string Tipo => Cia.NomeDoTipo(Info.Tipo);
+    public string Tipo => Cia.NomeDoTipo(TipoAVista);
 
     /// <summary>Null até o git ser lido: o quadro mostra "carregando…".</summary>
     [ObservableProperty]
@@ -766,6 +779,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var git = Task.Run(() => Cia.Git(p.Pasta));
         p.MudarTipo(Cia.Tipo(p.Pasta));
+        _ = LerLinguagensAsync(new[] { p });
         p.TemClaudeMd = File.Exists(Path.Combine(p.Pasta, "CLAUDE.md"));
         await LerNotaAsync(p);
         await LerSessaoAsync(p);
@@ -833,6 +847,23 @@ public sealed partial class MainViewModel : ObservableObject
 
         Projetos.Clear();
         foreach (var p in novos) Projetos.Add(p);
+        _ = LerLinguagensAsync(novos.Where(p => p.Linguagem is null).ToList());
+    }
+
+    /// <summary>
+    /// A linguagem das pastas sem arquivo de projeto, uma por vez e fora da tela: percorre os arquivos, e num HD
+    /// frio leva segundos. Só as das bases: a pasta pessoal, aberta como avulsa, é enorme.
+    /// </summary>
+    internal async Task LerLinguagensAsync(IReadOnlyList<ProjetoViewModel> projetos)
+    {
+        var mudou = false;
+        foreach (var p in projetos.Where(p => p.SemArquivoDeProjeto && _workspace.Bases.Any(b => Mesma(b, p.Info.Base))))
+        {
+            var lida = await Task.Run(() => Cia.Linguagem(p.Pasta));
+            mudou |= p.Linguagem != lida;
+            p.Linguagem = lida;
+        }
+        if (mudou && ModoSessoes && !Arrastando) Remontar(); // a linha da conversa copia o ícone do projeto
     }
 
     private ProjetoViewModel Novo(ProjetoDoCia info) => new(info, PreferenciasDe(info), this);
