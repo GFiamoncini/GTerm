@@ -3791,12 +3791,16 @@ public class JanelaTests : IDisposable
             janela.Show();
             Dispatcher.UIThread.RunJobs();
             var financeiro = vm.Selecionado!;
+            financeiro.Projeto.Conta = ContaDoClaude; // com hooks, haja ou não na máquina: sem eles a dica é outra
+            Directory.CreateDirectory(ContaDoClaude);
+            ClaudeHooks.Instalar(ContaDoClaude, "/opt/GTerm/GTerm");
             await financeiro.IniciarCommand.ExecuteAsync(null);
             Assert.True(await Esperar(() => financeiro.Sessao is { Pid: not null }));
             var sessao = financeiro.Sessao!;
             Assert.True(await Esperar(() => Tela(sessao).Contains(DeTeste.Prompt)), Tela(sessao));
             sessao.Modelo.Send("echo pronto a> \"" + DeTeste.ArquivoDeEstado + "\"\r");
             Assert.True(await Esperar(() => financeiro.RevisarCommand.CanExecute(null)));
+            await vm.LerAvisosDoClaudeAsync(financeiro);
 
             sessao.PrazoDoModelo = TimeSpan.FromSeconds(1);
             var revisar = financeiro.RevisarCommand.ExecuteAsync(null);
