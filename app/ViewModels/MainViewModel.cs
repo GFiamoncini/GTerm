@@ -567,7 +567,12 @@ public sealed partial class ProjetoViewModel : ObservableObject
     public bool RevisaoConcluida => Revisao?.Estado == EstadoDaRevisao.Concluida;
     public bool RevisaoParada => Revisao?.Estado == EstadoDaRevisao.Parada;
 
-    public string RotuloDaRevisao => Revisao switch
+    /// <summary>O que deu errado na troca de modelo do último clique no Code review; null sem erro.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RotuloDaRevisao), nameof(DicaDaRevisao))]
+    private (string Rotulo, string Dica)? _falhaDaRevisao;
+
+    public string RotuloDaRevisao => FalhaDaRevisao?.Rotulo ?? Revisao switch
     {
         null => "Code review",
         { Estado: EstadoDaRevisao.Rodando } r => $"Revisão ~{r.Percentual}%",
@@ -576,9 +581,9 @@ public sealed partial class ProjetoViewModel : ObservableObject
     };
 
     // rodando, o andamento continua valendo: a revisão foi pedida antes de os avisos sumirem
-    public string DicaDaRevisao => SemAvisosDoClaude && !RevisaoRodando ? DicaSemAvisos : Revisao switch
+    public string DicaDaRevisao => SemAvisosDoClaude && !RevisaoRodando ? DicaSemAvisos : FalhaDaRevisao?.Dica ?? Revisao switch
     {
-        null =>"Manda o /code-review ao Claude, que revisa em segundo plano. Disponível com ele parado, esperando um pedido",
+        null =>"Manda o /code-review ao Claude, que revisa em segundo plano no Fable. A conversa volta para o Opus, que faz as correções que você pedir. Disponível com ele parado, esperando um pedido",
         { Estado: EstadoDaRevisao.Rodando } r =>
             $"Code review em andamento há {RevisoesDoClaude.Tempo(r.Duracao)}, com {r.Passos} passos. O percentual é uma estimativa: a revisão não informa em que fase está, e a conta usa {DeOndeVemOTempo(r)}",
         { Estado: EstadoDaRevisao.Concluida } r =>
@@ -593,9 +598,24 @@ public sealed partial class ProjetoViewModel : ObservableObject
         var n => $"os {RevisoesDoClaude.Tempo(r.Tipico)} típicos de {n} revisões anteriores",
     };
 
-    /// <summary>O /code-review, pelo botão. Com um já rodando, espera ele terminar.</summary>
+    /// <summary>
+    /// O /code-review, pelo botão, no Fable, com o Opus de volta na conversa para escrever as correções
+    /// (nota do LNotas, 25/12/2026). Com um já rodando, espera ele terminar.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(PodeRevisar))]
-    private Task Revisar() => Sessao?.ComandoAsync("/code-review") ?? Task.CompletedTask;
+    private async Task Revisar()
+    {
+        if (Sessao is not { } sessao) return;
+        FalhaDaRevisao = null;
+        var antes = Revisao;
+        var (trocou, voltou) = await sessao.ComandoNoModeloAsync("/code-review", "fable", "opus",
+            () => Revisao is not null && Revisao != antes);
+        if (sessao.Encerrada) return;
+        if (!voltou)
+            FalhaDaRevisao = ("Confira o /model", "O Claude não confirmou a volta para o Opus. Digite /model opus no terminal: o modelo que ficar vale também para as sessões novas");
+        else if (!trocou)
+            FalhaDaRevisao = ("Sem o Fable", "O Claude não trocou para o Fable, e o code review não foi pedido. Veja o motivo no terminal. Clique para tentar de novo");
+    }
 
     private bool PodeRevisar() => PodeCompactar() && !RevisaoRodando;
 

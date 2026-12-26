@@ -3673,18 +3673,32 @@ public class JanelaTests : IDisposable
             Assert.Equal(24, botao.Bounds.Height);
             Assert.Equal(EstadoDoTerminal.Ocioso, sessao.Estado);
 
-            // o clique manda o comando
-            await financeiro.RevisarCommand.ExecuteAsync(null);
-            Assert.True(await Esperar(() => Tela(sessao).Contains("/code-review")), Tela(sessao));
+            // o shell de teste recusou o comando e mostrou outro prompt: o Enter já foi
+            bool Respondeu(string comando) => Tela(sessao).Split(comando) is { Length: > 1 } partes &&
+                partes[^1].Split('\n').Count(l => l.Trim().Length > 0) >= 2;
+
+            // o clique troca para o Fable e manda o comando
+            var revisar = financeiro.RevisarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => Respondeu("/model fable")), Tela(sessao));
+            Assert.DoesNotContain("/code-review", Tela(sessao)); // só com a troca confirmada
+            sessao.Modelo.Send("echo Set model to Fable 5.2\r");
+            Assert.True(await Esperar(() => Respondeu("/code-review")), Tela(sessao));
+            Assert.DoesNotContain("/model opus", Tela(sessao)); // a revisão ainda não começou
 
             // o Claude começou a revisão em segundo plano, cinco minutos atrás; a anterior levou dez
             sessao.Modelo.Send("echo concluido b> \"" + DeTeste.ArquivoDeEstado + "\"\r"); // a conversa principal fica livre
-            Assert.True(await Esperar(() => financeiro.RevisarCommand.CanExecute(null)));
+            Assert.True(await Esperar(() => sessao.EsperaComando));
             RevisaoAntiga("a8antiga", 10);
             var agentes = MontarRevisao(sessao.Pid!.Value, Financeiro, "22222222-3333-4444-5555-666666666666", "a9revisao");
             File.AppendAllText(Path.Combine(agentes, "agent-a9revisao.jsonl"), Passo(3));
             File.SetLastWriteTime(Path.Combine(agentes, "agent-a9revisao.forked-skill.json"), DateTime.Now.AddMinutes(-5));
             await LerRevisoes(vm);
+
+            // começada, a conversa volta para o Opus
+            Assert.True(await Esperar(() => Respondeu("/model opus")), Tela(sessao));
+            sessao.Modelo.Send("echo Set model to Opus 5.6\r");
+            Assert.True(await Esperar(() => revisar.IsCompleted));
+            Assert.Null(financeiro.FalhaDaRevisao);
 
             Assert.True(financeiro.RevisaoRodando);
             Assert.True(barra.IsVisible);
@@ -3761,6 +3775,55 @@ public class JanelaTests : IDisposable
             janela.Close();
         }
     }
+
+    /// <summary>
+    /// O Claude não confirmou o Fable (sem acesso, versão antiga): o /code-review não vai no modelo
+    /// errado, o Opus é pedido de volta, o aviso diz o que houve e o botão acende de novo.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task SemOFableOCodeReviewNaoVai()
+    {
+        Montar();
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        try
+        {
+            janela.Show();
+            Dispatcher.UIThread.RunJobs();
+            var financeiro = vm.Selecionado!;
+            await financeiro.IniciarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => financeiro.Sessao is { Pid: not null }));
+            var sessao = financeiro.Sessao!;
+            Assert.True(await Esperar(() => Tela(sessao).Contains(DeTeste.Prompt)), Tela(sessao));
+            sessao.Modelo.Send("echo pronto a> \"" + DeTeste.ArquivoDeEstado + "\"\r");
+            Assert.True(await Esperar(() => financeiro.RevisarCommand.CanExecute(null)));
+
+            sessao.PrazoDoModelo = TimeSpan.FromSeconds(1);
+            var revisar = financeiro.RevisarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => revisar.IsCompleted));
+            Assert.Contains("/model fable", Tela(sessao));
+            Assert.Contains("/model opus", Tela(sessao));
+            Assert.DoesNotContain("/code-review", Tela(sessao));
+            Assert.Equal("Confira o /model", financeiro.RotuloDaRevisao); // nem a volta foi confirmada
+            Assert.Contains("/model opus", financeiro.DicaDaRevisao);
+            Assert.True(await Esperar(() => financeiro.RevisarCommand.CanExecute(null)));
+        }
+        finally
+        {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
+    }
+
+    [Theory]
+    [InlineData("❯ /model fable\n  ⎿  Set model to `Fable 5.2` and saved as your default", "fable", true)]
+    [InlineData("❯ /model fable\n  ⎿  Set model to Fable 5.2\n❯ /model opus\n  ⎿  Set model to Opus 5.6", "opus", true)]
+    [InlineData("❯ /model fable\n  ⎿  Set model to Fable 5.2\n❯ /model opus\n  ⎿  Set model to Opus 5.6", "fable", false)] // a troca da revisão de antes
+    [InlineData("❯ /model fable\n  ⎿  Kept model as Opus 5.6", "fable", false)]
+    [InlineData("❯ /model fable", "fable", false)]
+    [InlineData("Set model to Fable 5.2", "fable", false)]
+    public void ModeloTrocadoSoPelaRespostaDoUltimoModel(string tela, string modelo, bool trocado) =>
+        Assert.Equal(trocado, TerminalSessao.ModeloTrocado(tela, modelo));
 
     /// <summary>
     /// Sem os hooks na conta, o Compactar e o Code review não acendem nunca: a dica dos dois diz

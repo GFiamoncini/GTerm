@@ -289,7 +289,11 @@ e por isso confirma antes.
   qualquer conversa dele) vira a marca da árvore e a linha do quadro, relidas a cada minuto
   e ao fim de uma revisão. A marca fica amarela com commit depois dela, contado pelo reflog
   (`Cia.CommitsDepois`), para não subir o git em dezenas de projetos; os arquivos alterados
-  só o quadro vê. O resultado é texto livre: não há como contar os achados com segurança.
+  só o quadro vê. O botão revisa no Fable e devolve a conversa ao Opus, que escreve as correções
+  só a pedido (nota do LNotas, 25/12/2026): o `/code-review` não tem opção de modelo, usa o da
+  conversa ao começar, então `TerminalSessao.ComandoNoModeloAsync` digita `/model fable`, o
+  comando e, com a revisão começada, `/model opus`, cada troca conferida na tela. O `/model` grava
+  também o padrão das sessões novas: a volta é pedida mesmo se algo falhar. O resultado é texto livre: não há como contar os achados com segurança.
 - **Botões** — uma medida só: pílula de 24 (`Button.pilula` com a classe da cor: fundo
   diluído, contorno e texto na cor de cada um, com ícone), no cabeçalho do cartão do terminal
   (lá, `quieta`), no projeto

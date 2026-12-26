@@ -1,3 +1,6 @@
+## 1.0.0.53 — 26/12/2026
+- **O botão Code review revisa no Fable, e o Opus escreve o código**: o GTerm troca a conversa para o Fable, pede o /code-review e, assim que ele começa, volta para o Opus. As correções continuam sendo feitas só quando você pedir. Se o Claude não confirmar a troca, a revisão não é pedida, e o botão diz o que houve. O /code-review digitado no terminal continua no modelo da conversa.
+
 ## 1.0.0.52 — 25/12/2026
 - **O ícone do projeto na árvore é o da linguagem que mais aparece nele**: quem não tem arquivo de projeto na raiz aparecia só como uma pasta, e agora mostra JavaScript, PHP, Java, C/C++, HTML, Shell, Python, Go ou C#. A pasta com projetos dentro continua abrindo na seta, e a que não tem código continua com o ícone de pasta.
 - Projeto com o .slnx, a solução nova do .NET, aparece como C#.
