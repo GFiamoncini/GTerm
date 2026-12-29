@@ -392,6 +392,44 @@ public static class ClaudeHooks
         Gravar(pastaDaConta, raiz);
     }
 
+    // nos testes, nunca a conta do usuário: o projeto sem conta própria cai na pasta dele
+    private static bool DoUsuarioEmTeste(string pastaDaConta) =>
+        Cia.PastaDeTeste is not null && pastaDaConta == PastaDaConta(null);
+
+    /// <summary>O modelo padrão das sessões novas da conta, que o /model grava; null sem ele.</summary>
+    public static string? Modelo(string pastaDaConta)
+    {
+        if (DoUsuarioEmTeste(pastaDaConta)) return null;
+        try
+        {
+            return Ler(pastaDaConta)["model"]?.GetValue<string>();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
+                                       or InvalidDataException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Troca o modelo padrão da conta, só se ele ainda for o <paramref name="de"/>: outro Claude,
+    /// ou o usuário, pode ter escolhido outro nesse meio-tempo.
+    /// </summary>
+    public static void VoltarModelo(string pastaDaConta, string de, string para)
+    {
+        if (!string.Equals(Modelo(pastaDaConta), de, StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            var raiz = Ler(pastaDaConta);
+            raiz["model"] = para;
+            Gravar(pastaDaConta, raiz);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            // fica como está: o aviso do botão já diz para conferir o /model
+        }
+    }
+
     private static JsonObject Ler(string pastaDaConta)
     {
         var arquivo = Arquivo(pastaDaConta);

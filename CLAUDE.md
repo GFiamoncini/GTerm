@@ -292,8 +292,11 @@ e por isso confirma antes.
   só o quadro vê. O botão revisa no Fable e devolve a conversa ao Opus, que escreve as correções
   só a pedido (nota do LNotas, 25/12/2026): o `/code-review` não tem opção de modelo, usa o da
   conversa ao começar, então `TerminalSessao.ComandoNoModeloAsync` digita `/model fable`, o
-  comando e, com a revisão começada, `/model opus`, cada troca conferida na tela. O `/model` grava
-  também o padrão das sessões novas: a volta é pedida mesmo se algo falhar. O resultado é texto livre: não há como contar os achados com segurança.
+  comando e, com a revisão começada, a volta, cada troca conferida na tela (`TerminalSessao.Tela`: o
+  fim do buffer, `YBase`, não as linhas 0 em diante, que são o começo do histórico). A volta é para
+  o `model` do settings.json da conta, lido antes (`ClaudeHooks.Modelo`); do Fable, ou sem nenhum,
+  para o Opus. O `/model` grava também o padrão das sessões novas: a volta é pedida mesmo se algo
+  falhar, e sem ela confirmada o GTerm tira o Fable do settings.json (`ClaudeHooks.VoltarModelo`). O resultado é texto livre: não há como contar os achados com segurança.
 - **Botões** — uma medida só: pílula de 24 (`Button.pilula` com a classe da cor: fundo
   diluído, contorno e texto na cor de cada um, com ícone), no cabeçalho do cartão do terminal
   (lá, `quieta`), no projeto

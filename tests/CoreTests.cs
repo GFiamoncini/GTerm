@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -1376,8 +1377,7 @@ public class JanelaTests : IDisposable
         return condicao();
     }
 
-    private static string Tela(TerminalSessao s) =>
-        string.Join("\n", Enumerable.Range(0, s.Modelo.Terminal.Rows).Select(i => s.Modelo.Terminal.Engine.GetLine(i)));
+    private static string Tela(TerminalSessao s) => TerminalSessao.Tela(s.Modelo);
 
     // a janela também lê sozinha, e uma leitura pedida no meio de outra volta sem ler nada
     private static async Task LerRevisoes(MainViewModel vm)
@@ -3826,8 +3826,83 @@ public class JanelaTests : IDisposable
     [InlineData("❯ /model fable\n  ⎿  Kept model as Opus 5.6", "fable", false)]
     [InlineData("❯ /model fable", "fable", false)]
     [InlineData("Set model to Fable 5.2", "fable", false)]
+    [InlineData("❯ /model opus[1m]\n  ⎿  Set model to Opus 5.6 (1M context)", "opus[1m]", true)] // o nome da resposta não é o digitado
+    [InlineData("❯ /model claude-sonnet-5-6\n  ⎿  Set model to Sonnet 5.6", "claude-sonnet-5-6", true)]
+    [InlineData("❯ /model opus[1m]\n  ⎿  Set model to Fable 5.2", "opus[1m]", false)]
     public void ModeloTrocadoSoPelaRespostaDoUltimoModel(string tela, string modelo, bool trocado) =>
         Assert.Equal(trocado, TerminalSessao.ModeloTrocado(tela, modelo));
+
+    /// <summary>
+    /// A tela é o fim do buffer: numa conversa que já rolou, as primeiras linhas dele são o começo
+    /// do histórico, e a resposta do /model nunca era vista.
+    /// </summary>
+    [AvaloniaFact]
+    public void ATelaDaSessaoEOFimDoHistorico()
+    {
+        var modelo = new TerminalControlModel(new TerminalOptions { Cols = 40, Rows = 5, Scrollback = 100 });
+        modelo.Feed(string.Join("\r\n", Enumerable.Range(1, 20).Select(i => "linha " + i)));
+
+        Assert.Equal(string.Join("\n", Enumerable.Range(16, 5).Select(i => "linha " + i)),
+            string.Join("\n", TerminalSessao.Tela(modelo).Split('\n').Select(l => l.TrimEnd())));
+    }
+
+    /// <summary>
+    /// A volta do Code review é para o modelo que a conta tinha, não sempre para o Opus. E sem a
+    /// volta confirmada, o padrão das sessões novas não fica no Fable que o /model gravou.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task OCodeReviewVoltaParaOModeloDeAntes()
+    {
+        Montar();
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        try
+        {
+            janela.Show();
+            Dispatcher.UIThread.RunJobs();
+            var financeiro = vm.Selecionado!;
+            financeiro.Projeto.Conta = ContaDoClaude;
+            Directory.CreateDirectory(ContaDoClaude);
+            var ajustes = Path.Combine(ContaDoClaude, "settings.json");
+            File.WriteAllText(ajustes, """{ "model": "sonnet[1m]", "theme": "dark" }""");
+            ClaudeHooks.Instalar(ContaDoClaude, "/opt/GTerm/GTerm"); // sem os hooks a dica é outra
+            string? Padrao() => JsonNode.Parse(File.ReadAllText(ajustes))!["model"]?.GetValue<string>();
+
+            await financeiro.IniciarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => financeiro.Sessao is { Pid: not null }));
+            var sessao = financeiro.Sessao!;
+            Assert.True(await Esperar(() => Tela(sessao).Contains(DeTeste.Prompt)), Tela(sessao));
+            sessao.Modelo.Send("echo pronto a> \"" + DeTeste.ArquivoDeEstado + "\"\r");
+            Assert.True(await Esperar(() => financeiro.RevisarCommand.CanExecute(null)));
+            await vm.LerAvisosDoClaudeAsync(financeiro);
+
+            sessao.PrazoDoModelo = TimeSpan.FromSeconds(4);
+            sessao.PrazoDoInicio = TimeSpan.FromSeconds(1);
+            var revisar = financeiro.RevisarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => Tela(sessao).Contains("/model fable")), Tela(sessao));
+            File.WriteAllText(ajustes, File.ReadAllText(ajustes).Replace("sonnet[1m]", "fable")); // o que o /model do Claude grava
+            sessao.Modelo.Send("echo Set model to Fable 5.2\r");
+
+            // a revisão não começa, e a volta, pedida assim mesmo, não é confirmada
+            Assert.True(await Esperar(() => revisar.IsCompleted), Tela(sessao));
+            Assert.Contains("/model sonnet[1m]", Tela(sessao));
+            Assert.DoesNotContain("/model opus", Tela(sessao));
+            Assert.Equal("Confira o /model", financeiro.RotuloDaRevisao);
+            Assert.Contains("/model sonnet[1m]", financeiro.DicaDaRevisao);
+            Assert.Equal("sonnet[1m]", Padrao());
+            Assert.Contains("dark", File.ReadAllText(ajustes)); // o resto do arquivo fica
+
+            // escolhido outro nesse meio-tempo, o GTerm não mexe
+            File.WriteAllText(ajustes, """{ "model": "haiku" }""");
+            ClaudeHooks.VoltarModelo(ContaDoClaude, "fable", "opus");
+            Assert.Equal("haiku", Padrao());
+        }
+        finally
+        {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
+    }
 
     /// <summary>
     /// Sem os hooks na conta, o Compactar e o Code review não acendem nunca: a dica dos dois diz

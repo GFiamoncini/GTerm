@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Media;
@@ -583,7 +584,7 @@ public sealed partial class ProjetoViewModel : ObservableObject
     // rodando, o andamento continua valendo: a revisão foi pedida antes de os avisos sumirem
     public string DicaDaRevisao => SemAvisosDoClaude && !RevisaoRodando ? DicaSemAvisos : FalhaDaRevisao?.Dica ?? Revisao switch
     {
-        null =>"Manda o /code-review ao Claude, que revisa em segundo plano no Fable. A conversa volta para o Opus, que faz as correções que você pedir. Disponível com ele parado, esperando um pedido",
+        null =>"Manda o /code-review ao Claude, que revisa em segundo plano no Fable. Depois a conversa volta para o modelo de antes (do Fable, para o Opus), que faz as correções que você pedir. Disponível com ele parado, esperando um pedido",
         { Estado: EstadoDaRevisao.Rodando } r =>
             $"Code review em andamento há {RevisoesDoClaude.Tempo(r.Duracao)}, com {r.Passos} passos. O percentual é uma estimativa: a revisão não informa em que fase está, e a conta usa {DeOndeVemOTempo(r)}",
         { Estado: EstadoDaRevisao.Concluida } r =>
@@ -608,11 +609,23 @@ public sealed partial class ProjetoViewModel : ObservableObject
         if (Sessao is not { } sessao) return;
         FalhaDaRevisao = null;
         var antes = Revisao;
-        var (trocou, voltou) = await sessao.ComandoNoModeloAsync("/code-review", "fable", "opus",
+
+        // a volta é para o modelo de antes, que o /model deixou gravado na conta. Do Fable, ou sem
+        // nenhum, é para o Opus, que escreve as correções. O valor é digitado no terminal: só o que parece modelo
+        var conta = ClaudeHooks.PastaDaConta(ClaudeHooks.ContaDoProjeto(Projeto.Conta, Projeto.Comando));
+        var padrao = await Task.Run(() => ClaudeHooks.Modelo(conta)) ?? "";
+        var volta = !Regex.IsMatch(padrao, @"^[\w.:\-\[\]]+$") || padrao.Contains("fable", StringComparison.OrdinalIgnoreCase)
+            ? "opus" : padrao;
+
+        var (trocou, voltou) = await sessao.ComandoNoModeloAsync("/code-review", "fable", volta,
             () => Revisao is not null && Revisao != antes);
+
+        // sem a volta confirmada (o Claude saiu no meio, ou não respondeu), o padrão das sessões
+        // novas não fica no Fable: todo Claude aberto depois subiria nele
+        if (!voltou) await Task.Run(() => ClaudeHooks.VoltarModelo(conta, "fable", volta));
         if (sessao.Encerrada) return;
         if (!voltou)
-            FalhaDaRevisao = ("Confira o /model", "O Claude não confirmou a volta para o Opus. Digite /model opus no terminal: o modelo que ficar vale também para as sessões novas");
+            FalhaDaRevisao = ("Confira o /model", $"O Claude não confirmou a volta para o {volta}. Digite /model {volta} no terminal. As sessões novas já sobem no {volta}");
         else if (!trocou)
             FalhaDaRevisao = ("Sem o Fable", "O Claude não trocou para o Fable, e o code review não foi pedido. Veja o motivo no terminal. Clique para tentar de novo");
     }

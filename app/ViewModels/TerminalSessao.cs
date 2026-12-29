@@ -481,12 +481,20 @@ public sealed partial class TerminalSessao : ObservableObject, IDisposable
     {
         // só o último: a resposta de uma troca anterior pode continuar à vista
         var ultimo = tela.LastIndexOf("/model ", StringComparison.Ordinal);
+        // a resposta traz o nome de vitrine ("Opus 5.6"), não o digitado ("opus[1m]", "claude-opus-5-6")
+        var nome = Regex.Match(modelo, "fable|opus|sonnet|haiku", RegexOptions.IgnoreCase).Value;
         return ultimo >= 0 && Regex.IsMatch(tela[ultimo..],
-            $@"^/model {modelo}\b[\s\S]*(Set model to|Kept model as)\W*(Claude )?{modelo}", RegexOptions.IgnoreCase);
+            $@"^/model {Regex.Escape(modelo)}(?!\S)[\s\S]*(Set model to|Kept model as)\W*(Claude )?{nome}", RegexOptions.IgnoreCase);
     }
 
-    private string Tela() => string.Join("\n",
-        Enumerable.Range(0, Modelo.Terminal.Rows).Select(i => Modelo.Terminal.Engine.GetLine(i)));
+    private string Tela() => Tela(Modelo);
+
+    /// <summary>O que está na tela agora. A linha 0 do buffer é a mais antiga do histórico, não a do alto da tela.</summary>
+    internal static string Tela(TerminalControlModel modelo)
+    {
+        var t = modelo.Terminal;
+        return string.Join("\n", Enumerable.Range(0, t.Rows).Select(i => t.Engine.GetLine(t.Buffer.YBase + i)));
+    }
 
     private void LerAvisoDoClaude()
     {
