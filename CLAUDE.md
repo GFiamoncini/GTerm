@@ -296,7 +296,15 @@ e por isso confirma antes.
   fim do buffer, `YBase`, não as linhas 0 em diante, que são o começo do histórico). A volta é para
   o `model` do settings.json da conta, lido antes (`ClaudeHooks.Modelo`); do Fable, ou sem nenhum,
   para o Opus. O `/model` grava também o padrão das sessões novas: a volta é pedida mesmo se algo
-  falhar, e sem ela confirmada o GTerm tira o Fable do settings.json (`ClaudeHooks.VoltarModelo`). O resultado é texto livre: não há como contar os achados com segurança.
+  falhar, e sem ela confirmada o GTerm tira o Fable do settings.json (`ClaudeHooks.VoltarModelo`).
+  Enquanto dura (`MainViewModel._trocasDeModelo`, por conta), o Claude que sobe leva `--model` com
+  a volta, e outro Code review na mesma conta usa a mesma volta: o padrão gravado é o Fable. A aba
+  só conta como rodando com o `/code-review` enviado (antes, a pausa do limite interrompia a troca),
+  e quem digita no terminal passa pelo `TerminalSessao.Digitar`, um de cada vez. A volta só é
+  digitada com a entrada vazia (`EntradaVazia`: o cursor logo depois do `❯`), em até 30 s: com um
+  rascunho ali ela iria colada nele, e enviada. O aviso do botão dá lugar ao andamento com a
+  revisão rodando, e some com outra revisão ou outro Claude. Não há sinal de que a conversa
+  principal ficou livre: os hooks avisam `rodando` também pelos passos do agente da revisão. O resultado é texto livre: não há como contar os achados com segurança.
 - **Botões** — uma medida só: pílula de 24 (`Button.pilula` com a classe da cor: fundo
   diluído, contorno e texto na cor de cada um, com ícone), no cabeçalho do cartão do terminal
   (lá, `quieta`), no projeto

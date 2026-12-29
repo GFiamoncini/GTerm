@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using AvaloniaTerminal;
@@ -89,6 +90,12 @@ public sealed partial class TerminalSessao : ObservableObject, IDisposable
     private readonly string _arquivoDeEstado =
         Path.Combine(Temporarios.Pasta, Guid.NewGuid().ToString("n") + ".estado");
     private string _ultimoAviso = "";
+
+    // quem digita no terminal, um de cada vez: o comando do botão e a pausa do limite não se misturam
+    private readonly SemaphoreSlim _teclado = new(1, 1);
+
+    // o /model do Code review está sendo trocado: o Claude segue parado, e outro comando não cabe
+    private bool _trocandoModelo;
 
     // o processo é o Claude (Arranque.Claude), e quando chegou o aviso de que ele está saindo
     private bool _processoEhOClaude;
@@ -196,7 +203,7 @@ public sealed partial class TerminalSessao : ObservableObject, IDisposable
             EncerrarQuemNaoSaiu();
             _atividade.Tique(DateTime.UtcNow);
             Estado = _atividade.Estado;
-            EsperaComando = _atividade.EsperaComando;
+            EsperaComando = _atividade.EsperaComando && !_trocandoModelo;
         };
     }
 
@@ -392,8 +399,25 @@ public sealed partial class TerminalSessao : ObservableObject, IDisposable
         // novo para sair". O Enter vai depois de outra: junto com o texto, chegaria como
         // parte dele
         var ocupado = Estado is EstadoDoTerminal.Rodando or EstadoDoTerminal.Aguardando;
-        return (!ocupado || await Teclar(pty, "\x03", 1500)) &&
-            await Teclar(pty, "\x03", 300) && await Teclar(pty, texto, 200) && await Teclar(pty, "\r", 0);
+        return ocupado
+            ? await Digitar(pty, ("\x03", 1500), ("\x03", 300), (texto, 200), ("\r", 0))
+            : await Digitar(pty, ("\x03", 300), (texto, 200), ("\r", 0));
+    }
+
+    /// <summary>Uma sequência de teclas sem outra no meio: quem mais digita aqui espera a vez.</summary>
+    private async Task<bool> Digitar(IPseudoconsole pty, params (string Texto, int Pausa)[] teclas)
+    {
+        await _teclado.WaitAsync();
+        try
+        {
+            foreach (var (texto, pausa) in teclas)
+                if (!await Teclar(pty, texto, pausa)) return false;
+            return true;
+        }
+        finally
+        {
+            _teclado.Release();
+        }
     }
 
     // entre um passo e outro o processo pode ter saído, ou a sessão ter sido descartada
@@ -417,45 +441,85 @@ public sealed partial class TerminalSessao : ObservableObject, IDisposable
         _atividade.Claude("rodando");
         Estado = _atividade.Estado;
         EsperaComando = false;
-        _ = await Teclar(pty, "\x03", 300) && await Teclar(pty, comando, 200) && await Teclar(pty, "\r", 0);
+        await Digitar(pty, ("\x03", 300), (comando, 200), ("\r", 0));
     }
 
     /// <summary>Quanto o /model tem para responder, e quanto o comando tem para começar.</summary>
     internal TimeSpan PrazoDoModelo { get; set; } = TimeSpan.FromSeconds(15);
     internal TimeSpan PrazoDoInicio { get; set; } = TimeSpan.FromMinutes(1);
 
+    /// <summary>Quanto a volta do modelo espera a entrada do Claude ficar vazia.</summary>
+    internal TimeSpan PrazoDaEntrada { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>O que o Claude põe na frente da entrada.</summary>
+    internal string Prompt { get; set; } = "❯";
+
     /// <summary>
     /// Digita um comando em outro modelo e volta: o /code-review não aceita escolher o modelo, usa o
     /// da conversa na hora em que começa. Sem a troca confirmada na tela o comando não vai, e a volta
-    /// é pedida de qualquer jeito: o /model grava também o padrão das sessões novas.
+    /// é pedida de qualquer jeito: o /model grava também o padrão das sessões novas. Ela só não é
+    /// digitada com algo escrito na entrada, que iria junto: aí quem chama é que conserta o padrão.
     /// </summary>
     /// <param name="comecou">O comando já começou, e o modelo dele não muda mais.</param>
     public async Task<(bool Trocou, bool Voltou)> ComandoNoModeloAsync(string comando, string modelo, string volta, Func<bool> comecou)
     {
         if (!EsperaComando || _pty is not { } pty) return (true, true);
 
-        _atividade.Claude("rodando");
-        Estado = _atividade.Estado;
+        // trocar de modelo não é trabalho do Claude: a aba só conta como rodando com o comando
+        // enviado. Rodando desde o clique, a pausa do limite interrompia a troca no meio; e sem
+        // comando nenhum o estado fica como os avisos dele deixaram
+        _trocandoModelo = true;
         EsperaComando = false;
+        bool trocou;
+        try
+        {
+            trocou = await Digitar(pty, ("\x03", 300)) && await TrocarModeloAsync(pty, modelo);
+            if (trocou && await Digitar(pty, (comando, 200), ("\r", 0)))
+            {
+                _atividade.Claude("rodando");
+                Estado = _atividade.Estado;
+            }
+            else trocou = false;
+        }
+        finally
+        {
+            _trocandoModelo = false;
+        }
 
-        var trocou = await Teclar(pty, "\x03", 300) && await TrocarModeloAsync(pty, modelo);
-        if (trocou && await Teclar(pty, comando, 200) && await Teclar(pty, "\r", 0))
+        if (trocou)
             for (var r = Stopwatch.StartNew(); !comecou() && !Encerrada && r.Elapsed < PrazoDoInicio;)
                 await Task.Delay(200);
 
-        // atalho: o que o usuário estiver escrevendo neste instante vai junto do /model; evoluir se
-        // incomodar, esperando a entrada ficar vazia
-        var voltou = await TrocarModeloAsync(pty, volta);
-
-        // sem comando nenhum, não vem aviso do Claude: ele continua parado
-        if (!trocou && !Encerrada) _atividade.Claude("pronto");
+        var voltou = await EntradaVaziaAsync(pty) && await TrocarModeloAsync(pty, volta);
         return (trocou, voltou);
+    }
+
+    private async Task<bool> EntradaVaziaAsync(IPseudoconsole pty)
+    {
+        for (var r = Stopwatch.StartNew(); ; await Task.Delay(200))
+        {
+            if (Encerrada || _pty != pty) return false;
+            if (EntradaVazia(Modelo, Prompt)) return true;
+            if (r.Elapsed >= PrazoDaEntrada) return false;
+        }
+    }
+
+    /// <summary>
+    /// Nada escrito na entrada: o cursor está logo depois do prompt (o Claude sobe com o cursor
+    /// do terminal, CLAUDE_CODE_NATIVE_CURSOR). A sugestão apagada que ele mostra ali não conta.
+    /// </summary>
+    // atalho: com o cursor levado ao começo de um rascunho (Home) parece vazia; evoluir se acontecer,
+    // olhando também o que vem depois do cursor, fora o texto apagado
+    internal static bool EntradaVazia(TerminalControlModel modelo, string prompt)
+    {
+        var t = modelo.Terminal;
+        var linha = t.Engine.GetLine(t.Buffer.YBase + t.Buffer.Y) ?? "";
+        return linha[..Math.Min(t.Buffer.X, linha.Length)].TrimEnd().EndsWith(prompt, StringComparison.Ordinal);
     }
 
     private async Task<bool> TrocarModeloAsync(IPseudoconsole pty, string modelo)
     {
-        var comando = "/model " + modelo;
-        if (!await Teclar(pty, comando, 200) || !await Teclar(pty, "\r", 0)) return false;
+        if (!await Digitar(pty, ("/model " + modelo, 200), ("\r", 0))) return false;
 
         var confirmou = false;
         for (var r = Stopwatch.StartNew(); r.Elapsed < PrazoDoModelo;)
@@ -468,11 +532,11 @@ public sealed partial class TerminalSessao : ObservableObject, IDisposable
                 // com a conversa em cache ele pergunta antes: o Enter só vai com o Yes marcado
                 if (confirmou || !Regex.IsMatch(tela, @"❯\s*(\d+\.\s*)?Yes")) continue;
                 confirmou = true;
-                if (!await Teclar(pty, "\r", 0)) return false;
+                if (!await Digitar(pty, ("\r", 0))) return false;
             }
             else if (ModeloTrocado(tela, modelo)) return true;
         }
-        if (Tela().Contains("Switch model?")) await Teclar(pty, "\x1b", 300);
+        if (Tela().Contains("Switch model?")) await Digitar(pty, ("\x1b", 300));
         return false;
     }
 

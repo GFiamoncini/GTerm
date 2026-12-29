@@ -3659,6 +3659,7 @@ public class JanelaTests : IDisposable
             var sessao = financeiro.Sessao!;
             Assert.True(await Esperar(() => Tela(sessao).Contains(DeTeste.Prompt)), Tela(sessao));
 
+            sessao.Prompt = DeTeste.Prompt.ToString();
             var botao = janela.FindControl<Button>("CodeReview")!;
             var barra = janela.FindControl<ProgressBar>("BarraDaRevisao")!;
             Dispatcher.UIThread.RunJobs();
@@ -3802,9 +3803,14 @@ public class JanelaTests : IDisposable
             Assert.True(await Esperar(() => financeiro.RevisarCommand.CanExecute(null)));
             await vm.LerAvisosDoClaudeAsync(financeiro);
 
+            sessao.Prompt = DeTeste.Prompt.ToString();
             sessao.PrazoDoModelo = TimeSpan.FromSeconds(1);
             var revisar = financeiro.RevisarCommand.ExecuteAsync(null);
+            // trocar de modelo não é o Claude trabalhando: a pausa do limite não o interrompe no meio
+            Assert.True(await Esperar(() => !financeiro.CompactarCommand.CanExecute(null))); // outro comando não cabe
+            Assert.NotEqual(EstadoDoTerminal.Rodando, sessao.Estado);
             Assert.True(await Esperar(() => revisar.IsCompleted));
+            Assert.NotEqual(EstadoDoTerminal.Rodando, sessao.Estado); // nem depois: nenhum comando foi
             Assert.Contains("/model fable", Tela(sessao));
             Assert.Contains("/model opus", Tela(sessao));
             Assert.DoesNotContain("/code-review", Tela(sessao));
@@ -3846,6 +3852,64 @@ public class JanelaTests : IDisposable
             string.Join("\n", TerminalSessao.Tela(modelo).Split('\n').Select(l => l.TrimEnd())));
     }
 
+    [AvaloniaFact]
+    public void AEntradaVaziaEOCursorLogoDepoisDoPrompt()
+    {
+        var modelo = new TerminalControlModel(new TerminalOptions { Cols = 40, Rows = 5, Scrollback = 100 });
+        modelo.Feed(string.Join("\r\n", Enumerable.Range(1, 20).Select(i => "linha " + i)) + "\r\n❯ ");
+        Assert.True(TerminalSessao.EntradaVazia(modelo, "❯"));
+
+        modelo.Feed("\x1b[2msugestão apagada\x1b[0m\x1b[3G"); // o Claude deixa o cursor no começo dela
+        Assert.True(TerminalSessao.EntradaVazia(modelo, "❯"));
+
+        modelo.Feed("\x1b[2K\r❯ rascunho");
+        Assert.False(TerminalSessao.EntradaVazia(modelo, "❯"));
+        modelo.Feed("\r\nsegunda linha");
+        Assert.False(TerminalSessao.EntradaVazia(modelo, "❯"));
+    }
+
+    /// <summary>
+    /// Com algo escrito na entrada a volta não é digitada: iria colada no rascunho, e enviada. O
+    /// botão avisa, e o rascunho fica como estava.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task ComRascunhoNaEntradaAVoltaDoModeloNaoEDigitada()
+    {
+        Montar();
+        var janela = new MainWindow();
+        var vm = (MainViewModel)janela.DataContext!;
+        try
+        {
+            janela.Show();
+            Dispatcher.UIThread.RunJobs();
+            var financeiro = vm.Selecionado!;
+            await financeiro.IniciarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => financeiro.Sessao is { Pid: not null }));
+            var sessao = financeiro.Sessao!;
+            Assert.True(await Esperar(() => Tela(sessao).Contains(DeTeste.Prompt)), Tela(sessao));
+            sessao.Modelo.Send("echo pronto a> \"" + DeTeste.ArquivoDeEstado + "\"\r");
+            Assert.True(await Esperar(() => financeiro.RevisarCommand.CanExecute(null)));
+
+            sessao.Prompt = DeTeste.Prompt.ToString();
+            sessao.PrazoDoModelo = TimeSpan.FromSeconds(3);
+            sessao.PrazoDaEntrada = TimeSpan.FromSeconds(1);
+            var revisar = financeiro.RevisarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => Tela(sessao).Split("/model fable") is { Length: > 1 } partes &&
+                partes[^1].Contains(DeTeste.Prompt)), Tela(sessao)); // o shell respondeu e mostrou outro prompt
+            sessao.Modelo.Send("rascunho");
+
+            Assert.True(await Esperar(() => revisar.IsCompleted), Tela(sessao));
+            Assert.Contains("rascunho", Tela(sessao));
+            Assert.DoesNotContain("/model opus", Tela(sessao));
+            Assert.Equal("Confira o /model", financeiro.RotuloDaRevisao);
+        }
+        finally
+        {
+            vm.EncerrarTudo();
+            janela.Close();
+        }
+    }
+
     /// <summary>
     /// A volta do Code review é para o modelo que a conta tinha, não sempre para o Opus. E sem a
     /// volta confirmada, o padrão das sessões novas não fica no Fable que o /model gravou.
@@ -3876,12 +3940,19 @@ public class JanelaTests : IDisposable
             Assert.True(await Esperar(() => financeiro.RevisarCommand.CanExecute(null)));
             await vm.LerAvisosDoClaudeAsync(financeiro);
 
+            sessao.Prompt = DeTeste.Prompt.ToString();
             sessao.PrazoDoModelo = TimeSpan.FromSeconds(4);
             sessao.PrazoDoInicio = TimeSpan.FromSeconds(1);
             var revisar = financeiro.RevisarCommand.ExecuteAsync(null);
             Assert.True(await Esperar(() => Tela(sessao).Contains("/model fable")), Tela(sessao));
             File.WriteAllText(ajustes, File.ReadAllText(ajustes).Replace("sonnet[1m]", "fable")); // o que o /model do Claude grava
             sessao.Modelo.Send("echo Set model to Fable 5.2\r");
+
+            // o Claude aberto nesse meio-tempo, na mesma conta, não sobe no Fable
+            var notas = Projeto(vm, "Notas");
+            notas.Projeto.Conta = ContaDoClaude;
+            await notas.IniciarCommand.ExecuteAsync(null);
+            Assert.True(await Esperar(() => Tela(notas.Sessao!).Replace("\n", "").Contains("--model sonnet[1m]")), Tela(notas.Sessao!));
 
             // a revisão não começa, e a volta, pedida assim mesmo, não é confirmada
             Assert.True(await Esperar(() => revisar.IsCompleted), Tela(sessao));
@@ -3891,6 +3962,11 @@ public class JanelaTests : IDisposable
             Assert.Contains("/model sonnet[1m]", financeiro.DicaDaRevisao);
             Assert.Equal("sonnet[1m]", Padrao());
             Assert.Contains("dark", File.ReadAllText(ajustes)); // o resto do arquivo fica
+
+            // outra revisão, digitada no terminal, encerra o aviso da anterior
+            financeiro.Revisao = new Revisao("r1", EstadoDaRevisao.Rodando, TimeSpan.FromMinutes(1), 3, 40, TimeSpan.FromMinutes(10), 1);
+            Assert.Null(financeiro.FalhaDaRevisao);
+            Assert.StartsWith("Revisão ~", financeiro.RotuloDaRevisao);
 
             // escolhido outro nesse meio-tempo, o GTerm não mexe
             File.WriteAllText(ajustes, """{ "model": "haiku" }""");

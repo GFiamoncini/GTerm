@@ -456,6 +456,7 @@ public sealed partial class ProjetoViewModel : ObservableObject
     {
         if (oldValue is not null) oldValue.PropertyChanged -= SessaoMudou;
         if (newValue is not null) newValue.PropertyChanged += SessaoMudou;
+        FalhaDaRevisao = null; // era do Claude que estava aqui
         CompactarCommand.NotifyCanExecuteChanged();
         RevisarCommand.NotifyCanExecuteChanged();
     }
@@ -468,6 +469,7 @@ public sealed partial class ProjetoViewModel : ObservableObject
             RevisarCommand.NotifyCanExecuteChanged();
         }
         if (e.PropertyName is not (nameof(TerminalSessao.Encerrada) or nameof(TerminalSessao.Estado))) return;
+        if (e.PropertyName == nameof(TerminalSessao.Encerrada)) FalhaDaRevisao = null;
         OnPropertyChanged(nameof(Vivo));
         OnPropertyChanged(nameof(Rodando));
         OnPropertyChanged(nameof(Aguardando));
@@ -573,24 +575,36 @@ public sealed partial class ProjetoViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(RotuloDaRevisao), nameof(DicaDaRevisao))]
     private (string Rotulo, string Dica)? _falhaDaRevisao;
 
-    public string RotuloDaRevisao => FalhaDaRevisao?.Rotulo ?? Revisao switch
+    // rodando, quem aparece é o andamento; a falha fica na dica e volta ao botão no fim
+    public string RotuloDaRevisao => Revisao switch
     {
-        null => "Code review",
         { Estado: EstadoDaRevisao.Rodando } r => $"Revisão ~{r.Percentual}%",
+        _ when FalhaDaRevisao is { } falha => falha.Rotulo,
+        null => "Code review",
         { Estado: EstadoDaRevisao.Concluida } r => "Revisado · " + RevisoesDoClaude.Tempo(r.Duracao),
         _ => "Revisão parada",
     };
 
     // rodando, o andamento continua valendo: a revisão foi pedida antes de os avisos sumirem
-    public string DicaDaRevisao => SemAvisosDoClaude && !RevisaoRodando ? DicaSemAvisos : FalhaDaRevisao?.Dica ?? Revisao switch
+    public string DicaDaRevisao => SemAvisosDoClaude && !RevisaoRodando ? DicaSemAvisos : Revisao switch
     {
+        { Estado: EstadoDaRevisao.Rodando } r when FalhaDaRevisao is { } falha => falha.Dica + ". " + Andamento(r),
+        _ when FalhaDaRevisao is { } falha && !RevisaoRodando => falha.Dica,
         null =>"Manda o /code-review ao Claude, que revisa em segundo plano no Fable. Depois a conversa volta para o modelo de antes (do Fable, para o Opus), que faz as correções que você pedir. Disponível com ele parado, esperando um pedido",
-        { Estado: EstadoDaRevisao.Rodando } r =>
-            $"Code review em andamento há {RevisoesDoClaude.Tempo(r.Duracao)}, com {r.Passos} passos. O percentual é uma estimativa: a revisão não informa em que fase está, e a conta usa {DeOndeVemOTempo(r)}",
+        { Estado: EstadoDaRevisao.Rodando } r => Andamento(r),
         { Estado: EstadoDaRevisao.Concluida } r =>
             $"Concluído em {RevisoesDoClaude.Tempo(r.Duracao)}, com {r.Passos} passos. O resultado está no terminal. Clique para revisar de novo",
         _ => "O code review foi interrompido. Clique para revisar de novo",
     };
+
+    private static string Andamento(Revisao r) =>
+        $"Code review em andamento há {RevisoesDoClaude.Tempo(r.Duracao)}, com {r.Passos} passos. O percentual é uma estimativa: a revisão não informa em que fase está, e a conta usa {DeOndeVemOTempo(r)}";
+
+    // a falha é do clique: outra revisão começada depois dela (digitada no terminal) a encerra
+    partial void OnRevisaoChanged(Revisao? oldValue, Revisao? newValue)
+    {
+        if (newValue is not null && newValue.Id != oldValue?.Id) FalhaDaRevisao = null;
+    }
 
     private static string DeOndeVemOTempo(Revisao r) => r.Amostras switch
     {
@@ -612,25 +626,33 @@ public sealed partial class ProjetoViewModel : ObservableObject
 
         // a volta é para o modelo de antes, que o /model deixou gravado na conta. Do Fable, ou sem
         // nenhum, é para o Opus, que escreve as correções. O valor é digitado no terminal: só o que parece modelo
-        var conta = ClaudeHooks.PastaDaConta(ClaudeHooks.ContaDoProjeto(Projeto.Conta, Projeto.Comando));
-        var padrao = await Task.Run(() => ClaudeHooks.Modelo(conta)) ?? "";
-        var volta = !Regex.IsMatch(padrao, @"^[\w.:\-\[\]]+$") || padrao.Contains("fable", StringComparison.OrdinalIgnoreCase)
-            ? "opus" : padrao;
+        var conta = ContaDoClaude;
+        var volta = await _main.EntrarNaTrocaDeModeloAsync(conta);
+        bool trocou, voltou;
+        try
+        {
+            (trocou, voltou) = await sessao.ComandoNoModeloAsync("/code-review", "fable", volta,
+                () => Revisao is not null && Revisao != antes);
 
-        var (trocou, voltou) = await sessao.ComandoNoModeloAsync("/code-review", "fable", volta,
-            () => Revisao is not null && Revisao != antes);
-
-        // sem a volta confirmada (o Claude saiu no meio, ou não respondeu), o padrão das sessões
-        // novas não fica no Fable: todo Claude aberto depois subiria nele
-        if (!voltou) await Task.Run(() => ClaudeHooks.VoltarModelo(conta, "fable", volta));
+            // sem a volta confirmada (o Claude saiu no meio, não respondeu, ou havia algo escrito na
+            // entrada), o padrão das sessões novas não fica no Fable: todo Claude aberto depois subiria nele
+            if (!voltou) await Task.Run(() => ClaudeHooks.VoltarModelo(conta, "fable", volta));
+        }
+        finally
+        {
+            _main.SairDaTrocaDeModelo(conta);
+        }
         if (sessao.Encerrada) return;
         if (!voltou)
-            FalhaDaRevisao = ("Confira o /model", $"O Claude não confirmou a volta para o {volta}. Digite /model {volta} no terminal. As sessões novas já sobem no {volta}");
+            FalhaDaRevisao = ("Confira o /model", $"O Claude não confirmou a volta para o {volta}, ou havia algo escrito na entrada. Digite /model {volta} no terminal. As sessões novas já sobem no {volta}");
         else if (!trocou)
             FalhaDaRevisao = ("Sem o Fable", "O Claude não trocou para o Fable, e o code review não foi pedido. Veja o motivo no terminal. Clique para tentar de novo");
     }
 
     private bool PodeRevisar() => PodeCompactar() && !RevisaoRodando;
+
+    /// <summary>A pasta da conta em que o Claude do projeto roda (a do arranque, com o cim).</summary>
+    internal string ContaDoClaude => ClaudeHooks.PastaDaConta(ClaudeHooks.ContaDoProjeto(Projeto.Conta, Projeto.Comando));
 
     /// <summary>O clique na aba: traz o projeto para a frente.</summary>
     [RelayCommand] private void Mostrar() => _main.Ver(this);
@@ -837,8 +859,38 @@ public sealed partial class MainViewModel : ObservableObject
     /// o cim), lido fora da tela.
     /// </summary>
     internal async Task LerAvisosDoClaudeAsync(ProjetoViewModel p) =>
-        p.SemAvisosDoClaude = await Task.Run(() => !ClaudeHooks.Instalado(
-            ClaudeHooks.PastaDaConta(ClaudeHooks.ContaDoProjeto(p.Projeto.Conta, p.Projeto.Comando))));
+        p.SemAvisosDoClaude = await Task.Run(() => !ClaudeHooks.Instalado(p.ContaDoClaude));
+
+    // por conta: o modelo a que o Code review em andamento volta, e quantos estão nisso. Enquanto
+    // houver um, o padrão das sessões novas da conta pode estar no Fable por obra do GTerm
+    private readonly Dictionary<string, (string Volta, int Quantos)> _trocasDeModelo = new();
+
+    /// <summary>
+    /// O modelo a que o Code review volta: o que a conta tinha gravado. Do Fable, ou sem nenhum, é
+    /// o Opus, que escreve as correções. Com outra troca em andamento na conta, o gravado já é o
+    /// Fable dela: vale a volta dela.
+    /// </summary>
+    internal async Task<string> EntrarNaTrocaDeModeloAsync(string conta)
+    {
+        if (!_trocasDeModelo.ContainsKey(conta))
+        {
+            var padrao = await Task.Run(() => ClaudeHooks.Modelo(conta)) ?? "";
+            // o valor é digitado no terminal e vai na linha de comando: só o que parece modelo
+            var lido = !Regex.IsMatch(padrao, @"^[\w.:\-\[\]]+$") || padrao.Contains("fable", StringComparison.OrdinalIgnoreCase)
+                ? "opus" : padrao;
+            _trocasDeModelo.TryAdd(conta, (lido, 0)); // outro clique pode ter entrado durante a leitura
+        }
+        var (volta, quantos) = _trocasDeModelo[conta];
+        _trocasDeModelo[conta] = (volta, quantos + 1);
+        return volta;
+    }
+
+    internal void SairDaTrocaDeModelo(string conta)
+    {
+        if (!_trocasDeModelo.TryGetValue(conta, out var troca)) return;
+        if (troca.Quantos <= 1) _trocasDeModelo.Remove(conta);
+        else _trocasDeModelo[conta] = (troca.Volta, troca.Quantos - 1);
+    }
 
     /// <summary>A sessão que o abrir retomaria, com o contexto medido, lida fora da tela.</summary>
     internal async Task LerSessaoAsync(ProjetoViewModel p) =>
@@ -1629,6 +1681,10 @@ public sealed partial class MainViewModel : ObservableObject
         var argumentos = abertura.Argumentos;
         if (HorarioLimite is { } h && agora < agora.Date + h.ToTimeSpan())
             argumentos = (argumentos + $" --append-system-prompt \"{InstrucaoDoHorario(h)}\"").TrimStart();
+
+        // no meio de um Code review o padrão da conta é o Fable: quem sobe agora ficaria nele
+        if (_trocasDeModelo.TryGetValue(p.ContaDoClaude, out var troca))
+            argumentos = (argumentos + " --model " + troca.Volta).TrimStart();
         return Arranque.DoClaude(p.Projeto, claude, argumentos);
     }
 
